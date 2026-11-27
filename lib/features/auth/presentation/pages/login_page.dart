@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../shared/navigation/app_shell.dart';
+import '../../data/auth_service.dart';
 import '../widgets/auth_scaffold.dart';
 import '../widgets/auth_text_field.dart';
 import 'forgot_password_page.dart';
@@ -16,6 +17,10 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
+  bool _isLoading = false;
 
   @override
   Widget build(BuildContext context) {
@@ -25,18 +30,23 @@ class _LoginPageState extends State<LoginPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AuthTextField(
+          // 1. Email text field with controller (removed const)
+          AuthTextField(
             label: 'University email',
             hint: 'student@university.edu',
             icon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
+            controller: _emailController, // <--- Attached email controller
           ),
           const SizedBox(height: 20),
+
+          // 2. Password text field with controller
           AuthTextField(
             label: 'Password',
             hint: 'Enter your password',
             icon: Icons.lock_outline,
             obscureText: _obscurePassword,
+            controller: _passwordController, // <--- Attached password controller
             suffix: IconButton(
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
               onPressed: () {
@@ -69,12 +79,27 @@ class _LoginPageState extends State<LoginPage> {
           const SizedBox(height: 12),
           ElevatedButton(
             key: const Key('login_button'),
-            onPressed: () {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute<void>(builder: (_) => const AppShell()),
+            onPressed: _isLoading ? null : () async {
+              setState(() => _isLoading = true);
+              String? error = await _authService.login(
+                email: _emailController.text.trim(),
+                password: _passwordController.text.trim(),
               );
+              setState(() => _isLoading = false);
+
+              if (error == null) {
+                if (mounted) Navigator.of(context).pushReplacementNamed('/app');
+              } else {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(error), backgroundColor: Colors.red),
+                  );
+                }
+              }
             },
-            child: const Text('Log in'),
+            child: _isLoading
+                ? const CircularProgressIndicator(color: Colors.white)
+                : const Text('Log in'),
           ),
           const SizedBox(height: 20),
           Row(

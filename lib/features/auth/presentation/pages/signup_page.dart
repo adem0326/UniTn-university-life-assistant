@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../profile/presentation/pages/edit_profile_page.dart';
+import '../../data/auth_service.dart';
 import '../widgets/auth_scaffold.dart';
 import '../widgets/auth_text_field.dart';
 
@@ -10,7 +11,12 @@ class SignupPage extends StatefulWidget {
   @override
   State<SignupPage> createState() => _SignupPageState();
 }
-
+final TextEditingController _nameController = TextEditingController();
+final TextEditingController _emailController = TextEditingController();
+final TextEditingController _universityController = TextEditingController();
+final TextEditingController _passwordController = TextEditingController();
+final AuthService _authService = AuthService();
+bool _isLoading = false;
 class _SignupPageState extends State<SignupPage> {
   bool _obscurePassword = true;
   bool _acceptedTerms = false;
@@ -23,24 +29,27 @@ class _SignupPageState extends State<SignupPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AuthTextField(
+          AuthTextField(
             label: 'Full name',
             hint: 'Your name',
             icon: Icons.person_outline,
             keyboardType: TextInputType.name,
+              controller: _nameController,
           ),
           const SizedBox(height: 16),
-          const AuthTextField(
+          AuthTextField(
             label: 'University email',
             hint: 'student@university.edu',
             icon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
+            controller: _emailController,
           ),
           const SizedBox(height: 16),
-          const AuthTextField(
+          AuthTextField(
             label: 'University',
             hint: 'Select your university',
             icon: Icons.account_balance_outlined,
+            controller: _universityController,
           ),
           const SizedBox(height: 16),
           AuthTextField(
@@ -61,7 +70,9 @@ class _SignupPageState extends State<SignupPage> {
                     : Icons.visibility_off_outlined,
               ),
             ),
+            controller: _passwordController,
           ),
+
           const SizedBox(height: 12),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -79,17 +90,34 @@ class _SignupPageState extends State<SignupPage> {
           const SizedBox(height: 12),
           ElevatedButton(
             key: const Key('signup_create_button'),
-            onPressed: _acceptedTerms
-                ? () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            const EditProfilePage(creatingProfile: true),
-                      ),
-                    );
-                  }
-                : null,
-            child: const Text('Create account'),
+            onPressed: (_acceptedTerms && !_isLoading)
+                ? () async {
+              setState(() => _isLoading = true);
+              String? error = await _authService.signUp(
+                email: _emailController.text.trim(),
+                password: _passwordController.text.trim(),
+                fullName: _nameController.text.trim(),
+                university: _universityController.text.trim(),
+              );
+              setState(() => _isLoading = false);
+
+              if (error == null) {
+                if (mounted) {
+                  // Navigate to edit profile / main app on successful signup
+                  Navigator.of(context).pushReplacementNamed('/profile/create');
+                }
+              } else {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(error), backgroundColor: Colors.red),
+                  );
+                }
+              }
+            }
+            : null,
+            child: _isLoading
+                ? const CircularProgressIndicator(color: Colors.white)
+                : const Text('Create account'),
           ),
           const SizedBox(height: 16),
           TextButton(
