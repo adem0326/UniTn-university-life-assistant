@@ -18,6 +18,7 @@ import 'features/lost_and_found/presentation/pages/lost_and_found_page.dart';
 import 'features/events/presentation/pages/events_page.dart';
 import 'features/notifications/presentation/pages/notifications_page.dart';
 import 'firebase_options.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 void main() async {
   // Ensure Flutter binding is initialized for async platform calls
@@ -44,7 +45,24 @@ class SmartCampusApp extends StatelessWidget {
       title: 'SmartCampus',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const LoginPage(),
+      // Automatically check local session storage for existing login
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          // Show loading spinner while checking local storage session
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          // If a user session is found locally, auto-login to the app
+          if (snapshot.hasData && snapshot.data != null) {
+            return const AppShell();
+          }
+          // Otherwise, show the login page
+          return const LoginPage();
+        },
+      ),
       routes: {
         '/app': (_) => const AppShell(),
         '/profile': (_) => const ProfilePage(),

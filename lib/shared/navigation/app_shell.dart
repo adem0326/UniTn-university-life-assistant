@@ -23,7 +23,7 @@ class _AppShellState extends State<AppShell> {
     AcademicPlannerPage(),
     ProfilePage(),
   ];
-
+  //PopScope controls what happens when the user tries to go back, such as pressing the Android back button
   @override
   Widget build(BuildContext context) {
     return PopScope<Object?>(
