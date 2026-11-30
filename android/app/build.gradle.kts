@@ -9,7 +9,8 @@ plugins {
 
 android {
     namespace = "com.example.uni_tn"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_plugin_android_lifecycle (via file_picker) requires API 36+.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

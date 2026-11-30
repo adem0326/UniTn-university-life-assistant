@@ -1,7 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-class AuthService {
+abstract class PasswordResetService {
+  Future<String?> resetPassword({required String email});
+}
+
+class AuthService implements PasswordResetService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
@@ -39,12 +43,28 @@ class AuthService {
   }
 
   // Log in existing user
-  Future<String?> login({required String email, required String password}) async {
+  Future<String?> login({
+    required String email,
+    required String password,
+  }) async {
     try {
       await _auth.signInWithEmailAndPassword(email: email, password: password);
       return null;
     } on FirebaseAuthException catch (e) {
       return e.message ?? 'Login failed';
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // Send a Firebase password reset email.
+  @override
+  Future<String?> resetPassword({required String email}) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return e.message ?? 'Could not send the reset link';
     } catch (e) {
       return e.toString();
     }

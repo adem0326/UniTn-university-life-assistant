@@ -101,26 +101,6 @@ class _LoginPageState extends State<LoginPage> {
                 ? const CircularProgressIndicator(color: Colors.white)
                 : const Text('Log in'),
           ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  'OR',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-              ),
-              const Expanded(child: Divider()),
-            ],
-          ),
-          const SizedBox(height: 20),
-          OutlinedButton.icon(
-            onPressed: () {},
-            icon: const Icon(Icons.school_outlined),
-            label: const Text('Continue with university SSO'),
-          ),
           const SizedBox(height: 24),
           Wrap(
             alignment: WrapAlignment.center,

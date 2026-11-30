@@ -1,315 +1,607 @@
 import 'dart:math' as math;
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/app_colors.dart';
-import '../../../messaging/presentation/pages/conversations_page.dart';
+import '../../../../shared/widgets/notification_bell_button.dart';
+import '../../../../shared/widgets/photo_attachment_picker.dart';
+import '../../data/community_post.dart';
+import '../../data/community_service.dart';
 
 class CommunityFeedPage extends StatefulWidget {
-  const CommunityFeedPage({super.key});
+  const CommunityFeedPage({super.key, this.service});
+
+  final CommunityService? service;
 
   @override
   State<CommunityFeedPage> createState() => _CommunityFeedPageState();
 }
 
 class _CommunityFeedPageState extends State<CommunityFeedPage> {
+  late final CommunityService _service = widget.service ?? CommunityService();
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+
+  bool _composerOpen = false;
+  String _composerType = 'Discussion';
+  String _searchQuery = '';
   String _universityFilter = 'All Universities';
   String _feedFilter = 'Trending';
-  final Set<int> _likedPosts = {};
-  final Set<int> _savedPosts = {};
-  final List<String> _createdPosts = [];
+
+  static const List<String> _feedFilters = [
+    'Trending',
+    'My University',
+    'Study Groups',
+    'Discussions',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      setState(
+        () => _searchQuery = _searchController.text.trim().toLowerCase(),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'SmartCampus',
-              style: TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w700,
+    return StreamBuilder<CommunityViewer?>(
+      stream: _service.watchViewer(),
+      builder: (context, viewerSnapshot) {
+        if (viewerSnapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (viewerSnapshot.hasError) {
+          return Scaffold(
+            appBar: _buildAppBar(context),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Could not load your session: ${viewerSnapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
-            Text('Community', style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {},
-            icon: const Icon(Icons.notifications_outlined),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _FilterChip(
-                  label: 'All Universities',
-                  icon: Icons.public,
-                  selected: _universityFilter == 'All Universities',
-                  onTap: () =>
-                      setState(() => _universityFilter = 'All Universities'),
+          );
+        }
+
+        final viewer = viewerSnapshot.data;
+        if (viewer == null) {
+          return Scaffold(
+            appBar: _buildAppBar(context),
+            body: const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock_outline,
+                      size: 48,
+                      color: AppColors.primary,
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'Sign in to view and post in the community.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Stanford',
-                  selected: _universityFilter == 'Stanford',
-                  onTap: () => setState(() => _universityFilter = 'Stanford'),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'MIT',
-                  selected: _universityFilter == 'MIT',
-                  onTap: () => setState(() => _universityFilter = 'MIT'),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'UC Berkeley',
-                  selected: _universityFilter == 'UC Berkeley',
-                  onTap: () =>
-                      setState(() => _universityFilter = 'UC Berkeley'),
-                ),
-              ],
+              ),
             ),
+          );
+        }
+
+        return Scaffold(
+          appBar: _buildAppBar(context, uid: viewer.uid),
+          floatingActionButton: FloatingActionButton(
+            key: const Key('community_create_post'),
+            tooltip: 'Create post',
+            onPressed: () => _openComposer(),
+            child: const Icon(Icons.add),
           ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: _openComposer,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: AppColors.primaryContainer,
-                            child: Icon(Icons.person, color: AppColors.primary),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Share something with peers...',
-                              style: TextStyle(color: AppColors.textSecondary),
-                            ),
-                          ),
-                          Icon(Icons.edit_outlined, color: AppColors.primary),
-                        ],
-                      ),
+          body: StreamBuilder<CommunityProfile>(
+            stream: _service.watchProfile(viewer.uid),
+            builder: (context, profileSnapshot) {
+              if (profileSnapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Could not load your profile: ${profileSnapshot.error}',
+                      textAlign: TextAlign.center,
                     ),
                   ),
-                  const Divider(),
-                  Row(
+                );
+              }
+
+              final myProfile =
+                  profileSnapshot.data ??
+                  CommunityProfile(
+                    uid: viewer.uid,
+                    name: viewer.email ?? 'Student',
+                    email: viewer.email,
+                  );
+
+              return StreamBuilder<Set<String>>(
+                stream: _service.watchBookmarkedIds(viewer.uid),
+                builder: (context, bookmarkSnapshot) {
+                  if (bookmarkSnapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Could not load bookmarks: ${bookmarkSnapshot.error}',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
+                  }
+
+                  final bookmarkedPostIds =
+                      bookmarkSnapshot.data ?? const <String>{};
+
+                  return Column(
                     children: [
+                      _buildSearchField(),
                       Expanded(
-                        child: _ComposerAction(
-                          icon: Icons.image_outlined,
-                          label: 'Photo',
-                          onTap: _openComposer,
-                        ),
-                      ),
-                      Expanded(
-                        child: _ComposerAction(
-                          icon: Icons.data_object,
-                          label: 'Document/Code',
-                          onTap: _openComposer,
-                        ),
-                      ),
-                      Expanded(
-                        child: _ComposerAction(
-                          icon: Icons.poll_outlined,
-                          label: 'Poll',
-                          onTap: _openComposer,
+                        child: StreamBuilder<List<CommunityPost>>(
+                          stream: _service.watchPosts(),
+                          builder: (context, postsSnapshot) {
+                            if (postsSnapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+
+                            if (postsSnapshot.hasError) {
+                              return Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    'Could not load community posts: ${postsSnapshot.error}',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              );
+                            }
+
+                            final posts =
+                                postsSnapshot.data ?? <CommunityPost>[];
+                            final universities = _universitiesFrom(
+                              posts,
+                              myProfile,
+                            );
+                            final visiblePosts = _filterPosts(posts, myProfile);
+
+                            return ListView(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                              children: [
+                                _buildUniversityChips(universities),
+                                const SizedBox(height: 12),
+                                _buildComposerCard(),
+                                const SizedBox(height: 12),
+                                _buildFeedFilterChips(),
+                                const SizedBox(height: 12),
+                                if (visiblePosts.isEmpty)
+                                  _buildEmptyState()
+                                else
+                                  for (final post in visiblePosts)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 12,
+                                      ),
+                                      child: _CommunityPostCard(
+                                        post: post,
+                                        service: _service,
+                                        currentUserId: viewer.uid,
+                                        bookmarked: bookmarkedPostIds.contains(
+                                          post.postId,
+                                        ),
+                                        onComments: () => _openComments(post),
+                                      ),
+                                    ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final label in [
-                  'Trending',
-                  'My University',
-                  'Study Groups',
-                  'Discussions',
-                ]) ...[
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: _feedFilter == label,
-                    onSelected: (_) => setState(() => _feedFilter = label),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          for (final post in _createdPosts)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _CreatedPostCard(body: post),
-            ),
-          _PostCard(
-            author: 'Elena Rostova',
-            university: 'MIT',
-            field: 'Electrical Eng & CS',
-            time: '15m ago',
-            tags: const ['#MachineLearning', '#NeuralNets'],
-            body: 'Has anyone simplified Backpropagation through time (BPTT) for LSTM architectures? Sharing my summarized notes below if anyone wants to review before next week\'s exam!',
-            attachmentTitle: 'LSTM_Backprop_Notes_v2.pdf',
-            attachmentDetails: '1.4 MB • 6 pages',
-            likes: 142,
-            comments: 28,
-            saved: _savedPosts.contains(0),
-            liked: _likedPosts.contains(0),
-            onLike: () => setState(() => _toggleSet(_likedPosts, 0)),
-            onSave: () => setState(() => _toggleSet(_savedPosts, 0)),
-          ),
-          const SizedBox(height: 12),
-          _RecruitmentPostCard(
-            liked: _likedPosts.contains(1),
-            saved: _savedPosts.contains(1),
-            onLike: () => setState(() => _toggleSet(_likedPosts, 1)),
-            onSave: () => setState(() => _toggleSet(_savedPosts, 1)),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        key: const Key('community_create_post'),
-        tooltip: 'Create post',
-        onPressed: _openComposer,
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-
-  void _toggleSet(Set<int> values, int value) {
-    if (values.contains(value)) {
-      values.remove(value);
-    } else {
-      values.add(value);
-    }
-  }
-
-  Future<void> _openComposer() async {
-    final post = await showDialog<String>(
-      context: context,
-      useRootNavigator: true,
-      builder: (context) {
-        final media = MediaQuery.of(context);
-        final availableHeight =
-            media.size.height - media.viewInsets.bottom - 48;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          child: SizedBox(
-            width: math.min(media.size.width - 40, 480),
-            height: math.min(520, availableHeight * 0.85),
-            child: const _PostComposerDialog(),
+                  );
+                },
+              );
+            },
           ),
         );
       },
     );
-    if (!mounted || post == null || post.trim().isEmpty) return;
-    setState(() => _createdPosts.insert(0, post.trim()));
   }
-}
 
-class _CreatedPostCard extends StatefulWidget {
-  const _CreatedPostCard({required this.body});
+  PreferredSizeWidget _buildAppBar(BuildContext context, {String? uid}) {
+    final canPop = Navigator.canPop(context);
+    return AppBar(
+      leading: canPop
+          ? IconButton(
+              tooltip: 'Back',
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.arrow_back),
+            )
+          : null,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'SmartCampus',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Text('Community', style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+      actions: [
+        NotificationBellButton(
+          uid: uid,
+          buttonKey: const Key('community_notifications_button'),
+          onPressed: () {
+            Navigator.of(context).pushNamed('/notifications');
+          },
+        ),
+      ],
+    );
+  }
 
-  final String body;
+  Widget _buildSearchField() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: TextField(
+        key: const Key('community_search_field'),
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: 'Search community posts...',
+          prefixIcon: const Icon(Icons.search, color: AppColors.primary),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: _searchController.clear,
+                  icon: const Icon(Icons.close),
+                ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          isDense: true,
+        ),
+      ),
+    );
+  }
 
-  @override
-  State<_CreatedPostCard> createState() => _CreatedPostCardState();
-}
+  Widget _buildUniversityChips(List<String> universities) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _FilterChip(
+            label: 'All Universities',
+            icon: Icons.public,
+            selected: _universityFilter == 'All Universities',
+            onTap: () => setState(() => _universityFilter = 'All Universities'),
+          ),
+          for (final university in universities) ...[
+            const SizedBox(width: 8),
+            _FilterChip(
+              label: university,
+              selected: _universityFilter == university,
+              onTap: () => setState(() => _universityFilter = university),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
-class _CreatedPostCardState extends State<_CreatedPostCard> {
-  bool _liked = false;
-  bool _saved = false;
+  Widget _buildComposerCard() {
+    if (_composerOpen) {
+      return CommunityPostComposer(
+        key: const Key('community_composer'),
+        service: _service,
+        initialType: _composerType,
+        onCancel: _closeComposer,
+        onPublished: () {
+          _closeComposer();
+          _showMessage(context, 'Post published successfully.');
+        },
+      );
+    }
 
-  @override
-  Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: AppColors.primaryContainer,
-                  child: Icon(Icons.person, color: AppColors.primary),
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Alex Morgan',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _openComposer(),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: AppColors.primaryContainer,
+                      child: Icon(Icons.person, color: AppColors.primary),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Share something with peers...',
+                        style: TextStyle(color: AppColors.textSecondary),
                       ),
-                      Text('Stanford • Just now'),
-                    ],
-                  ),
+                    ),
+                    Icon(Icons.edit_outlined, color: AppColors.primary),
+                  ],
                 ),
-              ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Text(widget.body, key: const Key('published_post_content')),
-            const SizedBox(height: 8),
+            const Divider(),
             Row(
               children: [
-                IconButton(
-                  tooltip: 'Like post',
-                  onPressed: () => setState(() => _liked = !_liked),
-                  icon: Icon(
-                    _liked ? Icons.favorite : Icons.favorite_border,
-                    color: _liked ? AppColors.danger : null,
+                Expanded(
+                  child: _ComposerAction(
+                    icon: Icons.image_outlined,
+                    label: 'Photo',
+                    onTap: () => _openComposer(type: 'Discussion'),
                   ),
                 ),
-                Text(_liked ? '1' : '0'),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'Comment',
-                  onPressed: () {},
-                  icon: const Icon(Icons.chat_bubble_outline),
+                Expanded(
+                  child: _ComposerAction(
+                    icon: Icons.groups_outlined,
+                    label: 'Study Group',
+                    onTap: () => _openComposer(type: 'Study Group'),
+                  ),
                 ),
-                const Text('0'),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Bookmark post',
-                  onPressed: () => setState(() => _saved = !_saved),
-                  icon: Icon(
-                    _saved ? Icons.bookmark : Icons.bookmark_border,
-                    color: _saved ? AppColors.primary : null,
+                Expanded(
+                  child: _ComposerAction(
+                    icon: Icons.forum_outlined,
+                    label: 'Discussion',
+                    onTap: () => _openComposer(type: 'Discussion'),
                   ),
                 ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeedFilterChips() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final label in _feedFilters) ...[
+            ChoiceChip(
+              label: Text(label),
+              selected: _feedFilter == label,
+              onSelected: (_) => setState(() => _feedFilter = label),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
+        child: Column(
+          children: [
+            Icon(
+              Icons.forum_outlined,
+              size: 44,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'No posts yet',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Be the first to share something with your campus community.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<String> _universitiesFrom(
+    List<CommunityPost> posts,
+    CommunityProfile myProfile,
+  ) {
+    final values = <String>[
+      if (myProfile.hasUniversity) myProfile.university,
+      for (final post in posts) ...[
+        if (post.university.isNotEmpty) post.university,
+      ],
+    ];
+
+    final seen = <String>{};
+    final universities = <String>[];
+    for (final value in values) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) continue;
+      final key = trimmed.toLowerCase();
+      if (seen.add(key)) universities.add(trimmed);
+    }
+    universities.sort();
+    return universities;
+  }
+
+  List<CommunityPost> _filterPosts(
+    List<CommunityPost> posts,
+    CommunityProfile myProfile,
+  ) {
+    var result = List<CommunityPost>.from(posts);
+
+    if (_searchQuery.isNotEmpty) {
+      result = result
+          .where((post) => post.content.toLowerCase().contains(_searchQuery))
+          .toList();
+    }
+
+    if (_universityFilter != 'All Universities') {
+      result = result
+          .where(
+            (post) =>
+                post.university.toLowerCase() ==
+                _universityFilter.toLowerCase(),
+          )
+          .toList();
+    }
+
+    switch (_feedFilter) {
+      case 'My University':
+        if (!myProfile.hasUniversity) return <CommunityPost>[];
+        result = result
+            .where(
+              (post) =>
+                  post.university.toLowerCase() ==
+                  myProfile.university.toLowerCase(),
+            )
+            .toList();
+      case 'Study Groups':
+        result = result
+            .where((post) => post.type.toLowerCase() == 'study group')
+            .toList();
+      case 'Discussions':
+        result = result
+            .where((post) => post.type.toLowerCase() == 'discussion')
+            .toList();
+    }
+
+    return result;
+  }
+
+  void _openComposer({String type = 'Discussion'}) {
+    setState(() {
+      _composerType = type;
+      _composerOpen = true;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _closeComposer() {
+    if (!mounted) return;
+    setState(() => _composerOpen = false);
+  }
+
+  Future<void> _openComments(CommunityPost post) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SizedBox(
+            height: math.min(560, MediaQuery.of(context).size.height * 0.82),
+            child: _CommentsSheet(service: _service, post: post),
+          ),
+        );
+      },
+    );
+  }
+}
+
+void _showMessage(
+  BuildContext context,
+  String message, {
+  Color? backgroundColor,
+}) {
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(content: Text(message), backgroundColor: backgroundColor),
+  );
+}
+
+String _formatTimestamp(Timestamp? timestamp) {
+  if (timestamp == null) return 'Just now';
+
+  final difference = DateTime.now().difference(timestamp.toDate());
+  if (difference.inSeconds < 60) return 'Just now';
+  if (difference.inMinutes < 60) return '${difference.inMinutes}m ago';
+  if (difference.inHours < 24) return '${difference.inHours}h ago';
+  if (difference.inDays < 7) return '${difference.inDays}d ago';
+
+  final date = timestamp.toDate();
+  return '${date.day}/${date.month}/${date.year}';
+}
+
+List<String> _hashtagsFrom(String content) {
+  final matches = RegExp(r'#\w+').allMatches(content);
+  return matches.map((match) => match.group(0)!).toList();
+}
+
+class _AuthorAvatar extends StatelessWidget {
+  const _AuthorAvatar({this.photoUrl, this.radius = 20});
+
+  final String? photoUrl;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = photoUrl;
+    if (url == null || url.isEmpty) {
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: AppColors.primaryContainer,
+        child: Icon(Icons.person, color: AppColors.primary, size: radius),
+      );
+    }
+
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: AppColors.primaryContainer,
+      child: ClipOval(
+        child: Image.network(
+          url,
+          width: radius * 2,
+          height: radius * 2,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) =>
+              Icon(Icons.person, color: AppColors.primary, size: radius),
         ),
       ),
     );
@@ -346,7 +638,7 @@ class _FilterChip extends StatelessWidget {
           children: [
             if (icon != null) ...[
               Icon(
-                icon,
+                icon!,
                 size: 18,
                 color: selected ? AppColors.surface : AppColors.primary,
               ),
@@ -388,41 +680,128 @@ class _ComposerAction extends StatelessWidget {
   }
 }
 
-class _PostCard extends StatelessWidget {
-  const _PostCard({
-    required this.author,
-    required this.university,
-    required this.field,
-    required this.time,
-    required this.tags,
-    required this.body,
-    required this.attachmentTitle,
-    required this.attachmentDetails,
-    required this.likes,
-    required this.comments,
-    required this.liked,
-    required this.saved,
-    required this.onLike,
-    required this.onSave,
+class _CommunityPostCard extends StatefulWidget {
+  const _CommunityPostCard({
+    required this.post,
+    required this.service,
+    required this.currentUserId,
+    required this.bookmarked,
+    required this.onComments,
   });
 
-  final String author;
-  final String university;
-  final String field;
-  final String time;
-  final List<String> tags;
-  final String body;
-  final String attachmentTitle;
-  final String attachmentDetails;
-  final int likes;
-  final int comments;
-  final bool liked;
-  final bool saved;
-  final VoidCallback onLike;
-  final VoidCallback onSave;
+  final CommunityPost post;
+  final CommunityService service;
+  final String currentUserId;
+  final bool bookmarked;
+  final VoidCallback onComments;
+
+  @override
+  State<_CommunityPostCard> createState() => _CommunityPostCardState();
+}
+
+class _CommunityPostCardState extends State<_CommunityPostCard> {
+  bool _likeBusy = false;
+  bool _bookmarkBusy = false;
+  bool _deleteBusy = false;
+
+  Future<void> _toggleLike() async {
+    if (_likeBusy) return;
+    setState(() => _likeBusy = true);
+    try {
+      await widget.service.toggleLike(widget.post.postId);
+    } on CommunityException catch (error) {
+      if (mounted) {
+        _showMessage(context, error.message, backgroundColor: AppColors.danger);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Could not update the like.',
+          backgroundColor: AppColors.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _likeBusy = false);
+    }
+  }
+
+  Future<void> _toggleBookmark() async {
+    if (_bookmarkBusy) return;
+    setState(() => _bookmarkBusy = true);
+    try {
+      await widget.service.toggleBookmark(widget.post.postId);
+    } on CommunityException catch (error) {
+      if (mounted) {
+        _showMessage(context, error.message, backgroundColor: AppColors.danger);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Could not update the bookmark.',
+          backgroundColor: AppColors.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _bookmarkBusy = false);
+    }
+  }
+
+  Future<void> _confirmDelete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete post?'),
+        content: const Text(
+          'This post and its comments and likes will be removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleteBusy = true);
+    try {
+      await widget.service.deletePost(widget.post);
+    } on CommunityException catch (error) {
+      if (mounted) {
+        _showMessage(context, error.message, backgroundColor: AppColors.danger);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Could not delete the post.',
+          backgroundColor: AppColors.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleteBusy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final post = widget.post;
+    final tags = _hashtagsFrom(post.content);
+    final metadata = [
+      if (post.fieldOfStudy.isNotEmpty) post.fieldOfStudy,
+      if (post.academicLevel.isNotEmpty) post.academicLevel,
+      _formatTimestamp(post.createdAt),
+    ].join(' • ');
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -431,10 +810,7 @@ class _PostCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: AppColors.primaryContainer,
-                  child: Icon(Icons.person, color: AppColors.primary),
-                ),
+                _AuthorAvatar(photoUrl: post.authorPhotoUrl),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -444,299 +820,183 @@ class _PostCard extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              author,
+                              post.authorName.isEmpty
+                                  ? 'Student'
+                                  : post.authorName,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              university,
-                              style: const TextStyle(
-                                color: AppColors.primary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                          if (post.university.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  post.university,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.primary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
-                      Text('$field • $time'),
+                      Text(
+                        metadata,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.more_horiz),
-                ),
+                _buildOptionsButton(),
               ],
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: tags
-                  .map(
-                    (tag) => Chip(
-                      label: Text(tag),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 10),
-            Text(body),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEE2E2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.picture_as_pdf_outlined,
-                      color: AppColors.danger,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          attachmentTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        Text(
-                          attachmentDetails,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () {},
-                    icon: const Icon(
-                      Icons.download_outlined,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                IconButton(
-                  onPressed: onLike,
-                  icon: Icon(
-                    liked ? Icons.favorite : Icons.favorite_border,
-                    color: liked ? AppColors.danger : null,
-                  ),
-                ),
-                Text('$likes'),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.chat_bubble_outline),
-                ),
-                Text('$comments'),
-                const Spacer(),
-                IconButton(
-                  onPressed: onSave,
-                  icon: Icon(
-                    saved ? Icons.bookmark : Icons.bookmark_border,
-                    color: saved ? AppColors.primary : null,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.share_outlined),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecruitmentPostCard extends StatelessWidget {
-  const _RecruitmentPostCard({
-    required this.liked,
-    required this.saved,
-    required this.onLike,
-    required this.onSave,
-  });
-
-  final bool liked;
-  final bool saved;
-  final VoidCallback onLike;
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const CircleAvatar(
-                  backgroundColor: AppColors.primaryContainer,
-                  child: Text('MC'),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Marcus Chen',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          SizedBox(width: 6),
-                          Text(
-                            'UC Berkeley',
-                            style: TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+            if (tags.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: tags
+                    .map(
+                      (tag) => Chip(
+                        label: Text(tag),
+                        visualDensity: VisualDensity.compact,
                       ),
-                      Text('Data Science • Year 2 • 2h ago'),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCCFBF1),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Text(
-                    'Recruiting',
-                    style: TextStyle(
-                      color: Color(0xFF0F766E),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                Chip(label: Text('#Hackathon')),
-                Chip(label: Text('#LookingForTeammates')),
-                Chip(label: Text('#CalHacks')),
-              ],
-            ),
+                    )
+                    .toList(),
+              ),
+            ],
             const SizedBox(height: 10),
-            const Text(
-              'Forming a 4-person team for CalHacks next weekend. Looking for 1 frontend developer and 1 UI/UX designer.',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceSoft,
+            Text(post.content, key: const Key('published_post_content')),
+            if (post.imageUrl != null && post.imageUrl!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                'TEAM COMPOSITION (2/4 FILLED)\nMarcus (Data/ML) • Aarav (Backend)\nFrontend (Open) • UI/UX (Open)',
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                IconButton(
-                  onPressed: onLike,
-                  icon: Icon(
-                    liked ? Icons.favorite : Icons.favorite_border,
-                    color: liked ? AppColors.danger : null,
-                  ),
-                ),
-                const Text('89'),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.chat_bubble_outline),
-                ),
-                const Text('14'),
-                const Spacer(),
-                IconButton(
-                  onPressed: onSave,
-                  icon: Icon(
-                    saved ? Icons.bookmark : Icons.bookmark_border,
-                    color: saved ? AppColors.primary : null,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ChatPage(
-                          name: 'Marcus Chen',
-                          subtitle: 'UC Berkeley • Data Science',
-                        ),
-                      ),
+                child: Image.network(
+                  post.imageUrl!,
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return Container(
+                      height: 180,
+                      color: AppColors.surfaceSoft,
+                      child: const Center(child: CircularProgressIndicator()),
                     );
                   },
-                  icon: const Icon(Icons.send_outlined),
-                  label: const Text('Message'),
+                  errorBuilder: (_, _, _) => Container(
+                    height: 180,
+                    color: AppColors.surfaceSoft,
+                    child: const Center(
+                      child: Text('Image could not be loaded.'),
+                    ),
+                  ),
                 ),
-              ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            StreamBuilder<bool>(
+              stream: widget.service.watchPostLike(
+                postId: post.postId,
+                uid: widget.currentUserId,
+              ),
+              builder: (context, likeSnapshot) {
+                final liked = likeSnapshot.data ?? false;
+                return Row(
+                  children: [
+                    IconButton(
+                      tooltip: liked ? 'Unlike post' : 'Like post',
+                      onPressed: _likeBusy ? null : _toggleLike,
+                      icon: Icon(
+                        liked ? Icons.favorite : Icons.favorite_border,
+                        color: liked ? AppColors.danger : null,
+                      ),
+                    ),
+                    Text('${post.likesCount}'),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Comments',
+                      onPressed: widget.onComments,
+                      icon: const Icon(Icons.chat_bubble_outline),
+                    ),
+                    Text('${post.commentsCount}'),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: widget.bookmarked
+                          ? 'Remove bookmark'
+                          : 'Bookmark post',
+                      onPressed: _bookmarkBusy ? null : _toggleBookmark,
+                      icon: Icon(
+                        widget.bookmarked
+                            ? Icons.bookmark
+                            : Icons.bookmark_border,
+                        color: widget.bookmarked ? AppColors.primary : null,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildOptionsButton() {
+    if (widget.post.authorId != widget.currentUserId || _deleteBusy) {
+      return const SizedBox(width: 48);
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: 'Post options',
+      onSelected: (value) {
+        if (value == 'delete') _confirmDelete();
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem<String>(
+          value: 'delete',
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline, color: AppColors.danger),
+              SizedBox(width: 8),
+              Text('Delete post'),
+            ],
+          ),
+        ),
+      ],
+      icon: const Icon(Icons.more_horiz),
+    );
+  }
 }
 
-class _PostComposerDialog extends StatefulWidget {
-  const _PostComposerDialog();
+class _CommentsSheet extends StatefulWidget {
+  const _CommentsSheet({required this.service, required this.post});
+
+  final CommunityService service;
+  final CommunityPost post;
 
   @override
-  State<_PostComposerDialog> createState() => _PostComposerDialogState();
+  State<_CommentsSheet> createState() => _CommentsSheetState();
 }
 
-class _PostComposerDialogState extends State<_PostComposerDialog> {
-  final _controller = TextEditingController();
+class _CommentsSheetState extends State<_CommentsSheet> {
+  final TextEditingController _controller = TextEditingController();
+  bool _isSending = false;
 
   @override
   void dispose() {
@@ -744,78 +1004,359 @@ class _PostComposerDialogState extends State<_PostComposerDialog> {
     super.dispose();
   }
 
+  Future<void> _submit() async {
+    if (_isSending) return;
+    final content = _controller.text.trim();
+    if (content.isEmpty) return;
+
+    setState(() => _isSending = true);
+    try {
+      await widget.service.addComment(
+        postId: widget.post.postId,
+        content: content,
+      );
+      if (!mounted) return;
+      _controller.clear();
+    } on CommunityException catch (error) {
+      if (mounted) {
+        _showMessage(context, error.message, backgroundColor: AppColors.danger);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Could not post your comment.',
+          backgroundColor: AppColors.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 12,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Comments',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: StreamBuilder<List<CommunityComment>>(
+            stream: widget.service.watchPostComments(widget.post.postId),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Could not load comments: ${snapshot.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                );
+              }
+
+              final comments = snapshot.data ?? <CommunityComment>[];
+              if (comments.isEmpty) {
+                return const Center(
                   child: Text(
-                    'Create post',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                    'No comments yet. Start the conversation.',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+              }
+
+              return ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: comments.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  return _CommentTile(comment: comments[index]);
+                },
+              );
+            },
+          ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('community_comment_field'),
+                  controller: _controller,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    hintText: 'Write a comment...',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('post_text_field'),
-              controller: _controller,
-              maxLines: 5,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Share an update, resource, or question...',
               ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                IconButton(
-                  tooltip: 'Add photo',
-                  onPressed: () {},
-                  icon: const Icon(Icons.image_outlined),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                key: const Key('send_community_comment'),
+                tooltip: 'Send comment',
+                onPressed: _controller.text.trim().isEmpty || _isSending
+                    ? null
+                    : _submit,
+                icon: _isSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CommentTile extends StatelessWidget {
+  const _CommentTile({required this.comment});
+
+  final CommunityComment comment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _AuthorAvatar(photoUrl: comment.authorPhotoUrl, radius: 18),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      comment.authorName.isEmpty
+                          ? 'Student'
+                          : comment.authorName,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _formatTimestamp(comment.createdAt),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(comment.content),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class CommunityPostComposer extends StatefulWidget {
+  const CommunityPostComposer({
+    super.key,
+    required this.service,
+    required this.initialType,
+    required this.onCancel,
+    required this.onPublished,
+  });
+
+  final CommunityService service;
+  final String initialType;
+  final VoidCallback onCancel;
+  final VoidCallback onPublished;
+
+  @override
+  State<CommunityPostComposer> createState() => _CommunityPostComposerState();
+}
+
+class _CommunityPostComposerState extends State<CommunityPostComposer> {
+  static const List<String> _postTypes = [
+    'Discussion',
+    'Study Group',
+    'Resource',
+  ];
+
+  final TextEditingController _controller = TextEditingController();
+  late String _type;
+  XFile? _image;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _type = _postTypes.contains(widget.initialType)
+        ? widget.initialType
+        : 'Discussion';
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _publish() async {
+    if (_isSubmitting) return;
+    final content = _controller.text.trim();
+    if (content.isEmpty) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await widget.service.createPost(
+        content: content,
+        type: _type,
+        image: _image,
+      );
+      if (!mounted) return;
+      widget.onPublished();
+    } on CommunityException catch (error) {
+      if (mounted) {
+        _showMessage(context, error.message, backgroundColor: AppColors.danger);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Could not publish your post.',
+          backgroundColor: AppColors.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPublish = _controller.text.trim().isNotEmpty && !_isSubmitting;
+    final composerWidth = math.max(
+      0.0,
+      math.min(MediaQuery.sizeOf(context).width - 32, 600.0),
+    );
+
+    return Center(
+      child: SizedBox(
+        width: composerWidth,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Create post',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: widget.onCancel,
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('post_text_field'),
+                controller: _controller,
+                maxLines: 5,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Share an update, resource, or question...',
                 ),
-                IconButton(
-                  tooltip: 'Add document',
-                  onPressed: () {},
-                  icon: const Icon(Icons.attach_file),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('post_type_selector'),
+                initialValue: _type,
+                onChanged: _isSubmitting
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => _type = value);
+                      },
+                items: _postTypes
+                    .map(
+                      (type) => DropdownMenuItem<String>(
+                        value: type,
+                        child: Text(type),
+                      ),
+                    )
+                    .toList(),
+                decoration: const InputDecoration(
+                  labelText: 'Post type',
+                  border: OutlineInputBorder(),
                 ),
-                IconButton(
-                  tooltip: 'Create poll',
-                  onPressed: () {},
-                  icon: const Icon(Icons.poll_outlined),
-                ),
-                const SizedBox(width: 4),
-                ElevatedButton(
-                  key: const Key('publish_community_post'),
-                  onPressed: _controller.text.trim().isEmpty
-                      ? null
-                      : () => Navigator.of(context).pop(_controller.text),
-                  child: const Text('Publish'),
-                ),
+              ),
+              const SizedBox(height: 12),
+              PhotoAttachmentPicker(onChanged: (file) => _image = file),
+              if (_isSubmitting) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
               ],
-            ),
-          ],
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _isSubmitting ? null : widget.onCancel,
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      key: const Key('publish_community_post'),
+                      onPressed: canPublish ? _publish : null,
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                      ),
+                      child: const Text('Publish'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

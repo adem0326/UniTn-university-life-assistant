@@ -12,6 +12,8 @@ class AuthTextField extends StatelessWidget {
     this.obscureText = false,
     this.suffix,
     this.controller,
+    this.fieldKey,
+    this.validator,
   });
 
   final String label;
@@ -21,6 +23,8 @@ class AuthTextField extends StatelessWidget {
   final bool obscureText;
   final Widget? suffix;
   final TextEditingController? controller;
+  final Key? fieldKey;
+  final String? Function(String?)? validator;
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +34,11 @@ class AuthTextField extends StatelessWidget {
         Text(label, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
         TextFormField(
+          key: fieldKey,
           controller: controller,
           keyboardType: keyboardType,
           obscureText: obscureText,
+          validator: validator,
           decoration: InputDecoration(
             hintText: hint,
             prefixIcon: Icon(icon, color: AppColors.textSecondary),

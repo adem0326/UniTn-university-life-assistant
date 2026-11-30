@@ -1,0 +1,725 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'university',
+          'createdAt',
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isOwner(userId)
+        && (!('uid' in request.resource.data)
+            || request.resource.data.uid == userId)
+        && (!('email' in request.resource.data)
+            || request.resource.data.email == request.auth.token.email);
+
+      allow delete: if false;
+
+      match /bookmarks/{postId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['postId', 'createdAt'])
+          && request.resource.data.postId == postId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /marketplaceBookmarks/{productId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['productId', 'createdAt'])
+          && request.resource.data.productId == productId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /savedEvents/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'createdAt'])
+          && request.resource.data.itemId == eventId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /savedResources/{resourceId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'createdAt'])
+          && request.resource.data.itemId == resourceId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /savedGroups/{groupId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'createdAt'])
+          && request.resource.data.itemId == groupId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /savedLostFound/{itemId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['itemId', 'createdAt'])
+          && request.resource.data.itemId == itemId
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /notificationReads/{notificationId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+        allow delete: if isOwner(userId);
+      }
+
+      match /planner_events/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasAll([
+            'eventId',
+            'title',
+            'type',
+            'location',
+            'start',
+            'end',
+            'isCompleted',
+            'createdAt',
+            'updatedAt',
+          ])
+          && request.resource.data.keys().hasOnly([
+            'eventId',
+            'title',
+            'type',
+            'location',
+            'start',
+            'end',
+            'isCompleted',
+            'createdAt',
+            'updatedAt',
+          ])
+          && request.resource.data.eventId == eventId
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'type',
+            'location',
+            'start',
+            'end',
+            'isCompleted',
+            'updatedAt',
+          ])
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+
+    match /resources/{resourceId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'title',
+          'fileUrl',
+          'uploadedBy',
+          'createdAt',
+        ])
+        && request.resource.data.uploadedBy == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /posts/{postId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.postId == postId
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'postId',
+          'authorId',
+          'authorName',
+          'university',
+          'fieldOfStudy',
+          'academicLevel',
+          'content',
+          'createdAt',
+          'likesCount',
+          'commentsCount',
+          'type',
+        ])
+        && request.resource.data.authorName is string
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.likesCount == 0
+        && request.resource.data.commentsCount == 0
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn() && (
+        (
+          resource.data.authorId == request.auth.uid
+          && request.resource.data.authorId == resource.data.authorId
+        )
+        ||
+        (
+          request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['likesCount', 'commentsCount', 'updatedAt'])
+          && request.resource.data.likesCount >= 0
+          && request.resource.data.commentsCount >= 0
+          && request.resource.data.updatedAt == request.time
+        )
+      );
+
+      allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read: if signedIn();
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['userId', 'createdAt'])
+          && request.resource.data.userId == userId
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isOwner(userId)
+          || get(/databases/$(database)/documents/posts/$(postId))
+            .data.authorId == request.auth.uid;
+        allow update: if false;
+      }
+
+      match /comments/{commentId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.commentId == commentId
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.keys().hasAll([
+            'commentId',
+            'authorId',
+            'authorName',
+            'content',
+            'createdAt',
+          ])
+          && request.resource.data.content is string
+          && request.resource.data.content.size() > 0
+          && request.resource.data.createdAt == request.time;
+
+        allow update, delete: if signedIn() && (
+          resource.data.authorId == request.auth.uid
+          ||
+          get(/databases/$(database)/documents/posts/$(postId))
+            .data.authorId == request.auth.uid
+        );
+      }
+    }
+
+    match /study_groups/{groupId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.groupId == groupId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'groupId',
+          'name',
+          'description',
+          'course',
+          'university',
+          'fieldOfStudy',
+          'academicLevel',
+          'createdBy',
+          'creatorName',
+          'creatorPhotoUrl',
+          'createdAt',
+          'updatedAt',
+          'membersCount',
+          'maxMembers',
+          'category',
+          'imageUrl',
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.course is string
+        && request.resource.data.course.size() > 0
+        && request.resource.data.category is string
+        && request.resource.data.membersCount == 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(
+          /databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)
+        );
+
+      allow update: if signedIn() && (
+        (
+          resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.groupId == resource.data.groupId
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly([
+              'name',
+              'description',
+              'course',
+              'category',
+              'maxMembers',
+              'imageUrl',
+              'updatedAt',
+            ])
+          && request.resource.data.updatedAt == request.time
+        )
+        ||
+        (
+          request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['membersCount', 'updatedAt'])
+          && request.resource.data.membersCount >= 0
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              request.resource.data.membersCount == resource.data.membersCount + 1
+              && existsAfter(
+                /databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)
+              )
+              && !exists(
+                /databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)
+              )
+              && (
+                !('maxMembers' in resource.data)
+                || resource.data.maxMembers == null
+                || request.resource.data.membersCount <= resource.data.maxMembers
+              )
+            )
+            ||
+            (
+              request.resource.data.membersCount == resource.data.membersCount - 1
+              && !existsAfter(
+                /databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)
+              )
+              && exists(
+                /databases/$(database)/documents/study_groups/$(groupId)/members/$(request.auth.uid)
+              )
+            )
+          )
+        )
+      );
+
+      allow delete: if signedIn()
+        && resource.data.createdBy == request.auth.uid;
+
+      match /members/{userId} {
+        allow read: if signedIn();
+
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasAll([
+            'userId',
+            'fullName',
+            'photoUrl',
+            'university',
+            'joinedAt',
+            'role',
+          ])
+          && request.resource.data.userId == userId
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.role in ['creator', 'member']
+          && (
+            (
+              request.resource.data.role == 'creator'
+              && getAfter(/databases/$(database)/documents/study_groups/$(groupId))
+                .data.createdBy == request.auth.uid
+            )
+            ||
+            (
+              request.resource.data.role == 'member'
+              && getAfter(/databases/$(database)/documents/study_groups/$(groupId))
+                .data.createdBy != request.auth.uid
+              && (
+                !('maxMembers' in getAfter(/databases/$(database)/documents/study_groups/$(groupId)).data)
+                || getAfter(/databases/$(database)/documents/study_groups/$(groupId))
+                  .data.maxMembers == null
+                || getAfter(/databases/$(database)/documents/study_groups/$(groupId))
+                  .data.membersCount < getAfter(/databases/$(database)/documents/study_groups/$(groupId))
+                  .data.maxMembers
+              )
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if signedIn() && (
+          (
+            isOwner(userId)
+            && get(/databases/$(database)/documents/study_groups/$(groupId))
+              .data.createdBy != request.auth.uid
+          )
+          ||
+          (
+            get(/databases/$(database)/documents/study_groups/$(groupId))
+              .data.createdBy == request.auth.uid
+            && userId != request.auth.uid
+          )
+        );
+      }
+
+      match /sessions/{sessionId} {
+        allow read: if signedIn();
+
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/study_groups/$(groupId))
+            .data.createdBy == request.auth.uid
+          && request.resource.data.sessionId == sessionId
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.keys().hasAll([
+            'sessionId',
+            'title',
+            'description',
+            'date',
+            'location',
+            'createdBy',
+            'createdAt',
+          ]);
+
+        allow update, delete: if signedIn()
+          && get(/databases/$(database)/documents/study_groups/$(groupId))
+            .data.createdBy == request.auth.uid;
+      }
+    }
+
+    match /marketplace_products/{productId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'productId',
+          'title',
+          'description',
+          'category',
+          'imageUrls',
+          'imagePublicIds',
+          'sellerId',
+          'sellerName',
+          'sellerUniversity',
+          'sellerContact',
+          'createdAt',
+          'updatedAt',
+          'status',
+        ])
+        && request.resource.data.productId == productId
+        && request.resource.data.sellerId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.sellerContact is string
+        && request.resource.data.sellerContact.size() > 0
+        && request.resource.data.imageUrls is list
+        && request.resource.data.imagePublicIds is list
+        && request.resource.data.imageUrls.size() ==
+          request.resource.data.imagePublicIds.size()
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn()
+        && resource.data.sellerId == request.auth.uid
+        && request.resource.data.sellerId == resource.data.sellerId
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'price',
+          'category',
+          'imageUrls',
+          'imagePublicIds',
+          'sellerContact',
+          'updatedAt',
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.sellerContact is string
+        && request.resource.data.sellerContact.size() > 0
+        && request.resource.data.imageUrls is list
+        && request.resource.data.imagePublicIds is list
+        && request.resource.data.imageUrls.size() ==
+          request.resource.data.imagePublicIds.size()
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if signedIn()
+        && resource.data.sellerId == request.auth.uid;
+    }
+
+    match /lost_found_items/{itemId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'itemId',
+          'title',
+          'description',
+          'type',
+          'category',
+          'location',
+          'itemDate',
+          'itemDateLabel',
+          'imageUrl',
+          'imagePublicId',
+          'ownerId',
+          'ownerName',
+          'ownerUniversity',
+          'contactInfo',
+          'status',
+          'createdAt',
+          'updatedAt',
+        ])
+        && request.resource.data.itemId == itemId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.contactInfo is string
+        && request.resource.data.contactInfo.size() > 0
+        && request.resource.data.type in ['lost', 'found']
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.itemId == resource.data.itemId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'type',
+          'category',
+          'location',
+          'itemDate',
+          'itemDateLabel',
+          'imageUrl',
+          'imagePublicId',
+          'contactInfo',
+          'status',
+          'updatedAt',
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.contactInfo is string
+        && request.resource.data.contactInfo.size() > 0
+        && request.resource.data.type in ['lost', 'found']
+        && request.resource.data.status in ['open', 'resolved']
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if signedIn()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /events/{eventId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'eventId',
+          'title',
+          'description',
+          'imageUrl',
+          'imagePublicId',
+          'date',
+          'startTime',
+          'location',
+          'university',
+          'category',
+          'creatorId',
+          'creatorName',
+          'creatorPhotoUrl',
+          'createdAt',
+          'updatedAt',
+          'status',
+          'participantsCount',
+        ])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.startTime is string
+        && request.resource.data.startTime.size() > 0
+        && request.resource.data.location is string
+        && request.resource.data.location.size() > 0
+        && request.resource.data.status == 'active'
+        && request.resource.data.participantsCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn() && (
+        (
+          resource.data.creatorId == request.auth.uid
+          && request.resource.data.creatorId == resource.data.creatorId
+          && request.resource.data.eventId == resource.data.eventId
+          && request.resource.data.participantsCount ==
+            resource.data.participantsCount
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'imageUrl',
+            'imagePublicId',
+            'date',
+            'startTime',
+            'location',
+            'university',
+            'category',
+            'updatedAt',
+          ])
+          && request.resource.data.updatedAt == request.time
+        )
+        ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'participantsCount',
+            'updatedAt',
+          ])
+          && request.resource.data.participantsCount >= 0
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              request.resource.data.participantsCount ==
+                resource.data.participantsCount + 1
+              && existsAfter(
+                /databases/$(database)/documents/events/$(eventId)/participants/$(request.auth.uid)
+              )
+              && !exists(
+                /databases/$(database)/documents/events/$(eventId)/participants/$(request.auth.uid)
+              )
+            )
+            ||
+            (
+              request.resource.data.participantsCount ==
+                resource.data.participantsCount - 1
+              && !existsAfter(
+                /databases/$(database)/documents/events/$(eventId)/participants/$(request.auth.uid)
+              )
+              && exists(
+                /databases/$(database)/documents/events/$(eventId)/participants/$(request.auth.uid)
+              )
+            )
+          )
+        )
+      );
+
+      allow delete: if signedIn()
+        && resource.data.creatorId == request.auth.uid;
+
+      match /participants/{userId} {
+        allow read: if signedIn();
+
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasAll([
+            'userId',
+            'fullName',
+            'photoUrl',
+            'joinedAt',
+            'participationStatus',
+          ])
+          && request.resource.data.userId == userId
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.participationStatus == 'going';
+
+        allow update: if false;
+
+        allow delete: if signedIn() && (
+          isOwner(userId)
+          || get(/databases/$(database)/documents/events/$(eventId))
+            .data.creatorId == request.auth.uid
+        );
+      }
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'announcementId',
+          'title',
+          'description',
+          'university',
+          'category',
+          'imageUrl',
+          'imagePublicId',
+          'creatorId',
+          'creatorName',
+          'createdAt',
+          'updatedAt',
+          'isImportant',
+          'status',
+        ])
+        && request.resource.data.announcementId == announcementId
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn()
+        && resource.data.creatorId == request.auth.uid
+        && request.resource.data.creatorId == resource.data.creatorId
+        && request.resource.data.announcementId == resource.data.announcementId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'university',
+          'category',
+          'imageUrl',
+          'imagePublicId',
+          'isImportant',
+          'updatedAt',
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if signedIn()
+        && resource.data.creatorId == request.auth.uid;
+    }
+
+    // Collection-group queries need rules at the collection-group scope.
+    // The nested rules above still govern creates/updates/deletes.
+    match /{document=**}/members/{userId} {
+      allow read: if signedIn();
+    }
+
+    match /{document=**}/participants/{userId} {
+      allow read: if signedIn();
+    }
+  }
+}

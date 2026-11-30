@@ -1,61 +1,27 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../data/planner_event.dart';
+import '../../data/planner_service.dart';
 
 class AcademicPlannerPage extends StatefulWidget {
-  const AcademicPlannerPage({super.key});
+  const AcademicPlannerPage({super.key, this.service});
+
+  final PlannerService? service;
 
   @override
   State<AcademicPlannerPage> createState() => _AcademicPlannerPageState();
 }
 
 class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
-  static final DateTime _initialDate = DateTime(2024, 10, 16);
+  late final PlannerService _service = widget.service ?? PlannerService();
+
+  final DateTime _initialDate = DateUtils.dateOnly(DateTime.now());
 
   String _view = 'Week';
   String _filter = 'All';
-  DateTime _selectedDate = _initialDate;
-  int _nextId = 6;
-  final List<_PlannerEvent> _events = [
-    _PlannerEvent(
-      id: 1,
-      title: 'CS106B Programming Abstractions',
-      type: 'Lecture',
-      location: 'Turing Hall 101 • Main Campus',
-      start: DateTime(2024, 10, 16, 9),
-      end: DateTime(2024, 10, 16, 10, 15),
-    ),
-    _PlannerEvent(
-      id: 2,
-      title: 'MATH51 Linear Algebra & Multivariable',
-      type: 'Discussion',
-      location: 'Math Corner Room 20 • Quad B',
-      start: DateTime(2024, 10, 16, 11, 30),
-      end: DateTime(2024, 10, 16, 12, 45),
-    ),
-    _PlannerEvent(
-      id: 3,
-      title: 'CS147 HCI Project Review',
-      type: 'Lab',
-      location: 'd.school Studio 02 • Prototype Bay',
-      start: DateTime(2024, 10, 16, 14),
-      end: DateTime(2024, 10, 16, 15, 30),
-    ),
-    _PlannerEvent(
-      id: 4,
-      title: 'Linear Algebra Problem Set 5',
-      type: 'Assignment',
-      location: 'Due tomorrow • 5:00 PM',
-      start: DateTime(2024, 10, 17, 17),
-    ),
-    _PlannerEvent(
-      id: 5,
-      title: 'Operating Systems Midterm',
-      type: 'Exam',
-      location: 'In 3 days • 120 minutes',
-      start: DateTime(2024, 10, 19, 10),
-    ),
-  ];
+  late DateTime _selectedDate = _initialDate;
+  List<PlannerEvent> _events = const <PlannerEvent>[];
 
   List<DateTime> get _weekDates {
     final weekStart = DateUtils.dateOnly(
@@ -64,7 +30,7 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
     return List.generate(7, (index) => weekStart.add(Duration(days: index)));
   }
 
-  List<_PlannerEvent> get _visibleEvents {
+  List<PlannerEvent> get _visibleEvents {
     final events = _events.where((event) {
       final matchesDate = _view == 'Agenda'
           ? !DateUtils.dateOnly(event.start)
@@ -83,17 +49,62 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
   }
 
   int get _weekNumber {
-    final selectedWeekStart = DateUtils.dateOnly(
+    final weekStart = DateUtils.dateOnly(
       _selectedDate.subtract(Duration(days: _selectedDate.weekday - 1)),
     );
-    final initialWeekStart = DateUtils.dateOnly(
-      _initialDate.subtract(Duration(days: _initialDate.weekday - 1)),
-    );
-    return 4 + selectedWeekStart.difference(initialWeekStart).inDays ~/ 7;
+    final yearStart = DateTime(weekStart.year);
+    return 1 + weekStart.difference(yearStart).inDays ~/ 7;
   }
 
   @override
   Widget build(BuildContext context) {
+    final uid = _service.currentUserId;
+    if (uid == null || uid.trim().isEmpty) {
+      return Scaffold(
+        key: const Key('academic_planner_page'),
+        appBar: AppBar(title: const Text('Academic Planner')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Sign in to manage your academic planner.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return StreamBuilder<List<PlannerEvent>>(
+      stream: _service.watchEvents(uid),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            snapshot.data == null) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Academic Planner')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Could not load your planner: ${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          );
+        }
+        _events = snapshot.data ?? const <PlannerEvent>[];
+        return _buildPlanner(context, uid);
+      },
+    );
+  }
+
+  Widget _buildPlanner(BuildContext context, String uid) {
     final dayEvents = _events
         .where((event) => DateUtils.isSameDay(event.start, _selectedDate))
         .toList();
@@ -109,6 +120,7 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
         .where((event) => !event.isCompleted)
         .length;
     final visibleEvents = _visibleEvents;
+    final focusMessage = _focusMessage(dayEvents);
 
     return Scaffold(
       backgroundColor: const Color(0xFFFAF8FF),
@@ -119,7 +131,7 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
           IconButton.filled(
             key: const Key('planner_add_event'),
             tooltip: 'Add planner item',
-            onPressed: _showAddEventDialog,
+            onPressed: () => _showPlannerDialog(uid: uid),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.surface,
@@ -142,12 +154,12 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
                     Text(
                       _view == 'Month'
                           ? _formatMonth(_selectedDate)
-                          : 'Fall 2024',
+                          : _formatMonth(_selectedDate),
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Stanford Quad • Autumn Quarter',
+                      'Your personal study schedule',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -335,7 +347,7 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   TextButton(
-                    onPressed: _showAddEventDialog,
+                    onPressed: () => _showPlannerDialog(uid: uid),
                     child: const Text('Add a planner item'),
                   ),
                 ],
@@ -347,8 +359,12 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
                 event: visibleEvents[index],
                 isLast: index == visibleEvents.length - 1,
                 onToggleComplete: visibleEvents[index].isTask
-                    ? (value) => _toggleComplete(visibleEvents[index], value)
+                    ? (value) =>
+                          _toggleComplete(uid, visibleEvents[index], value)
                     : null,
+                onEdit: () =>
+                    _showPlannerDialog(uid: uid, event: visibleEvents[index]),
+                onDelete: () => _deleteEvent(uid, visibleEvents[index]),
               ),
               const SizedBox(height: 8),
             ],
@@ -391,7 +407,9 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
           for (final event in deadlines)
             _DeadlineCard(
               event: event,
-              onToggleComplete: (value) => _toggleComplete(event, value),
+              onToggleComplete: (value) => _toggleComplete(uid, event, value),
+              onEdit: () => _showPlannerDialog(uid: uid, event: event),
+              onDelete: () => _deleteEvent(uid, event),
             ),
           const SizedBox(height: 12),
           Container(
@@ -421,12 +439,12 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Optimal Focus Window Today',
+                        focusMessage.title,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Free interval: 03:45 PM – 05:30 PM. Perfect for a focused study session.',
+                        focusMessage.message,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -434,7 +452,7 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
-                  onPressed: _showAddEventDialog,
+                  onPressed: () => _showPlannerDialog(uid: uid),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     minimumSize: const Size(0, 38),
@@ -484,26 +502,127 @@ class _AcademicPlannerPageState extends State<AcademicPlannerPage> {
     return '$direction $period';
   }
 
-  void _toggleComplete(_PlannerEvent event, bool? completed) {
-    final index = _events.indexWhere((item) => item.id == event.id);
-    if (index < 0) return;
-    setState(() {
-      _events[index] = event.copyWith(isCompleted: completed ?? false);
-    });
+  ({String title, String message}) _focusMessage(List<PlannerEvent> dayEvents) {
+    if (dayEvents.isEmpty) {
+      return (
+        title: 'Open study time',
+        message:
+            'Nothing scheduled for this day. Add a block when you are ready.',
+      );
+    }
+    final startOfDay = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+    );
+    final endOfDay = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      23,
+      59,
+    );
+    final sorted = [...dayEvents]..sort((a, b) => a.start.compareTo(b.start));
+    final firstStart = sorted.first.start;
+    if (firstStart.difference(startOfDay).inMinutes >= 60) {
+      return (
+        title: 'Open study window',
+        message:
+            'Free before ${_formatTime(firstStart)}. Good time for a focused session.',
+      );
+    }
+    final lastEnd = sorted
+        .where((event) => event.end != null)
+        .map((event) => event.end!)
+        .fold<DateTime?>(null, (latest, end) {
+          if (latest == null) return end;
+          return end.isAfter(latest) ? end : latest;
+        });
+    if (lastEnd != null && endOfDay.difference(lastEnd).inMinutes >= 60) {
+      return (
+        title: 'Open study window',
+        message:
+            'Free after ${_formatTime(lastEnd)}. Good time for a focused session.',
+      );
+    }
+    return (
+      title: 'Packed schedule',
+      message:
+          '${sorted.length} ${sorted.length == 1 ? 'item' : 'items'} planned for this day.',
+    );
   }
 
-  Future<void> _showAddEventDialog() async {
-    final event = await showDialog<_PlannerEvent>(
+  Future<void> _toggleComplete(
+    String uid,
+    PlannerEvent event,
+    bool? completed,
+  ) async {
+    try {
+      await _service.setCompleted(uid, event.id, completed ?? false);
+    } on Object catch (error) {
+      _showMessage('Could not update planner item. $error');
+    }
+  }
+
+  Future<void> _showPlannerDialog({
+    required String uid,
+    PlannerEvent? event,
+  }) async {
+    final result = await showDialog<PlannerEvent>(
       context: context,
-      builder: (context) => _AddPlannerEventDialog(initialDate: _selectedDate),
+      builder: (context) => _AddPlannerEventDialog(
+        initialDate: event?.start ?? _selectedDate,
+        event: event,
+      ),
     );
-    if (!mounted || event == null) return;
-    setState(() {
-      _events.add(event.copyWith(id: _nextId++));
-      _selectedDate = DateUtils.dateOnly(event.start);
-      _filter = 'All';
-      _view = 'Day';
-    });
+    if (!mounted || result == null) return;
+
+    try {
+      if (event == null) {
+        await _service.createEvent(
+          uid,
+          title: result.title,
+          type: result.type,
+          location: result.location,
+          start: result.start,
+          end: result.end,
+        );
+      } else {
+        await _service.updateEvent(
+          uid,
+          PlannerEvent(
+            id: event.id,
+            title: result.title,
+            type: result.type,
+            location: result.location,
+            start: result.start,
+            end: result.end,
+            isCompleted: event.isCompleted,
+          ),
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedDate = DateUtils.dateOnly(result.start);
+        _filter = 'All';
+        if (event == null) _view = 'Day';
+      });
+    } on Object catch (error) {
+      _showMessage('Could not save planner item. $error');
+    }
+  }
+
+  Future<void> _deleteEvent(String uid, PlannerEvent event) async {
+    try {
+      await _service.deleteEvent(uid, event.id);
+    } on Object catch (error) {
+      _showMessage('Could not delete planner item. $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -574,7 +693,7 @@ class _WeekRibbon extends StatelessWidget {
 
   final List<DateTime> dates;
   final DateTime selectedDate;
-  final List<_PlannerEvent> events;
+  final List<PlannerEvent> events;
   final ValueChanged<DateTime> onSelectDate;
 
   @override
@@ -665,7 +784,7 @@ class _MonthGrid extends StatelessWidget {
   });
 
   final DateTime selectedDate;
-  final List<_PlannerEvent> events;
+  final List<PlannerEvent> events;
   final ValueChanged<DateTime> onSelectDate;
 
   @override
@@ -765,11 +884,15 @@ class _TimelineEventCard extends StatelessWidget {
     required this.event,
     required this.isLast,
     required this.onToggleComplete,
+    required this.onEdit,
+    required this.onDelete,
   });
 
-  final _PlannerEvent event;
+  final PlannerEvent event;
   final bool isLast;
   final ValueChanged<bool?>? onToggleComplete;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -869,6 +992,21 @@ class _TimelineEventCard extends StatelessWidget {
                           ),
                         ),
                         _EventTypeChip(type: event.type),
+                        PopupMenuButton<String>(
+                          key: Key('planner_event_menu_${event.id}'),
+                          tooltip: 'Item options',
+                          onSelected: (value) {
+                            if (value == 'edit') onEdit();
+                            if (value == 'delete') onDelete();
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(value: 'edit', child: Text('Edit')),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -921,10 +1059,17 @@ class _TimelineEventCard extends StatelessWidget {
 }
 
 class _DeadlineCard extends StatelessWidget {
-  const _DeadlineCard({required this.event, required this.onToggleComplete});
+  const _DeadlineCard({
+    required this.event,
+    required this.onToggleComplete,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
-  final _PlannerEvent event;
+  final PlannerEvent event;
   final ValueChanged<bool?> onToggleComplete;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1005,6 +1150,18 @@ class _DeadlineCard extends StatelessWidget {
             value: event.isCompleted,
             onChanged: onToggleComplete,
           ),
+          PopupMenuButton<String>(
+            key: Key('planner_deadline_menu_${event.id}'),
+            tooltip: 'Item options',
+            onSelected: (value) {
+              if (value == 'edit') onEdit();
+              if (value == 'delete') onDelete();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'edit', child: Text('Edit')),
+              PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
         ],
       ),
     );
@@ -1038,9 +1195,10 @@ class _EventTypeChip extends StatelessWidget {
 }
 
 class _AddPlannerEventDialog extends StatefulWidget {
-  const _AddPlannerEventDialog({required this.initialDate});
+  const _AddPlannerEventDialog({required this.initialDate, this.event});
 
   final DateTime initialDate;
+  final PlannerEvent? event;
 
   @override
   State<_AddPlannerEventDialog> createState() => _AddPlannerEventDialogState();
@@ -1048,11 +1206,27 @@ class _AddPlannerEventDialog extends StatefulWidget {
 
 class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _locationController = TextEditingController();
-  late DateTime _date = widget.initialDate;
-  TimeOfDay _time = const TimeOfDay(hour: 15, minute: 45);
-  String _type = 'Assignment';
+  late final TextEditingController _titleController;
+  late final TextEditingController _locationController;
+  late DateTime _date;
+  late TimeOfDay _time;
+  late String _type;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.event?.title ?? '');
+    _locationController = TextEditingController(
+      text: widget.event?.location == 'No location added'
+          ? ''
+          : (widget.event?.location ?? ''),
+    );
+    _date = widget.initialDate;
+    _time = widget.event == null
+        ? const TimeOfDay(hour: 15, minute: 45)
+        : TimeOfDay.fromDateTime(widget.event!.start);
+    _type = widget.event?.type ?? 'Assignment';
+  }
 
   @override
   void dispose() {
@@ -1064,7 +1238,9 @@ class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add planner item'),
+      title: Text(
+        widget.event == null ? 'Add planner item' : 'Edit planner item',
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1094,12 +1270,20 @@ class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
                 initialValue: _type,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Type'),
-                items: const ['Assignment', 'Exam', 'Lecture', 'Personal']
-                    .map(
-                      (type) =>
-                          DropdownMenuItem(value: type, child: Text(type)),
-                    )
-                    .toList(),
+                items:
+                    const [
+                          'Assignment',
+                          'Exam',
+                          'Lecture',
+                          'Discussion',
+                          'Lab',
+                          'Personal',
+                        ]
+                        .map(
+                          (type) =>
+                              DropdownMenuItem(value: type, child: Text(type)),
+                        )
+                        .toList(),
                 onChanged: (value) {
                   if (value != null) setState(() => _type = value);
                 },
@@ -1137,7 +1321,7 @@ class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
         ElevatedButton(
           key: const Key('planner_event_save'),
           onPressed: _save,
-          child: const Text('Save'),
+          child: Text(widget.event == null ? 'Save' : 'Save changes'),
         ),
       ],
     );
@@ -1168,8 +1352,8 @@ class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
       _time.minute,
     );
     Navigator.of(context).pop(
-      _PlannerEvent(
-        id: 0,
+      PlannerEvent(
+        id: '',
         title: _titleController.text.trim(),
         type: _type,
         location: _locationController.text.trim().isEmpty
@@ -1177,40 +1361,6 @@ class _AddPlannerEventDialogState extends State<_AddPlannerEventDialog> {
             : _locationController.text.trim(),
         start: start,
       ),
-    );
-  }
-}
-
-class _PlannerEvent {
-  const _PlannerEvent({
-    required this.id,
-    required this.title,
-    required this.type,
-    required this.location,
-    required this.start,
-    this.end,
-    this.isCompleted = false,
-  });
-
-  final int id;
-  final String title;
-  final String type;
-  final String location;
-  final DateTime start;
-  final DateTime? end;
-  final bool isCompleted;
-
-  bool get isTask => ['Assignment', 'Exam', 'Personal'].contains(type);
-
-  _PlannerEvent copyWith({int? id, bool? isCompleted}) {
-    return _PlannerEvent(
-      id: id ?? this.id,
-      title: title,
-      type: type,
-      location: location,
-      start: start,
-      end: end,
-      isCompleted: isCompleted ?? this.isCompleted,
     );
   }
 }

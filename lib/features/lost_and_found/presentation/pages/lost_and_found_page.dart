@@ -1,88 +1,167 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/campus_profile_service.dart';
+import '../../../../core/services/contact_launcher.dart';
+import '../../../../shared/widgets/bookmark_button.dart';
+import '../../../../shared/widgets/date_picker_field.dart';
 import '../../../../shared/widgets/photo_attachment_picker.dart';
-import '../../../messaging/presentation/pages/conversations_page.dart';
+import '../../../bookmarks/data/bookmark_item.dart';
+import '../../data/lost_found_item.dart';
+import '../../data/lost_found_service.dart';
 
 class LostAndFoundPage extends StatefulWidget {
-  const LostAndFoundPage({super.key});
+  const LostAndFoundPage({super.key, this.service});
+
+  final LostFoundService? service;
 
   @override
   State<LostAndFoundPage> createState() => _LostAndFoundPageState();
 }
 
 class _LostAndFoundPageState extends State<LostAndFoundPage> {
-  String _filter = 'All';
+  late final LostFoundService _service = widget.service ?? LostFoundService();
+  final TextEditingController _searchController = TextEditingController();
 
-  List<CampusItem> get _visibleItems {
-    if (_filter == 'Lost') {
-      return _items.where((item) => item.type == CampusItemType.lost).toList();
-    }
-    if (_filter == 'Found') {
-      return _items.where((item) => item.type == CampusItemType.found).toList();
-    }
-    return _items;
+  String _filter = 'All';
+  bool _searchOpen = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<CampusItem> _visibleItems(List<CampusItem> items) {
+    final query = _searchController.text.trim().toLowerCase();
+    return items
+        .where((item) {
+          final matchesType =
+              _filter == 'All' ||
+              (_filter == 'Lost' && item.type == CampusItemType.lost) ||
+              (_filter == 'Found' && item.type == CampusItemType.found);
+          final matchesQuery =
+              query.isEmpty ||
+              item.title.toLowerCase().contains(query) ||
+              item.description.toLowerCase().contains(query);
+          return matchesType && matchesQuery;
+        })
+        .toList(growable: false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Lost & Found'),
+        title: _searchOpen
+            ? TextField(
+                key: const Key('lost_found_search_field'),
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Search items...',
+                  border: InputBorder.none,
+                ),
+                onChanged: (_) => setState(() {}),
+              )
+            : const Text('Lost & Found'),
         actions: [
           IconButton(
-            tooltip: 'Search items',
-            onPressed: () {},
-            icon: const Icon(Icons.search),
+            tooltip: _searchOpen ? 'Close search' : 'Search items',
+            onPressed: () {
+              setState(() {
+                _searchOpen = !_searchOpen;
+                if (!_searchOpen) _searchController.clear();
+              });
+            },
+            icon: Icon(_searchOpen ? Icons.close : Icons.search),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          Text(
-            'Help campus items find their way home.',
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          const SizedBox(height: 16),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'All', label: Text('All')),
-              ButtonSegment(value: 'Lost', label: Text('Lost')),
-              ButtonSegment(value: 'Found', label: Text('Found')),
+      body: StreamBuilder<List<CampusItem>>(
+        stream: _service.watchItems(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      size: 40,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Unable to load Lost & Found announcements.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: () => setState(() {}),
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final items = _visibleItems(snapshot.data ?? const <CampusItem>[]);
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              Text(
+                'Help campus items find their way home.',
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 16),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'All', label: Text('All')),
+                  ButtonSegment(value: 'Lost', label: Text('Lost')),
+                  ButtonSegment(value: 'Found', label: Text('Found')),
+                ],
+                selected: {_filter},
+                onSelectionChanged: (value) {
+                  setState(() => _filter = value.first);
+                },
+                showSelectedIcon: false,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '${items.length} ${items.length == 1 ? 'item' : 'items'} nearby',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 10),
+              for (final item in items) ...[
+                _CampusItemCard(
+                  item: item,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            LostFoundDetailPage(item: item, service: _service),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48),
+                  child: Center(child: Text('No items in this category yet.')),
+                ),
             ],
-            selected: {_filter},
-            onSelectionChanged: (value) {
-              setState(() => _filter = value.first);
-            },
-            showSelectedIcon: false,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            '${items.length} ${items.length == 1 ? 'item' : 'items'} nearby',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 10),
-          for (final item in items) ...[
-            _CampusItemCard(
-              item: item,
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => LostFoundDetailPage(item: item),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: Text('No items in this category yet.')),
-            ),
-        ],
+          );
+        },
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('report_lost_found_item'),
@@ -98,74 +177,46 @@ class _LostAndFoundPageState extends State<LostAndFoundPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => const _ReportItemSheet(),
+      builder: (_) => _ReportItemSheet(service: _service),
     );
   }
 }
 
-enum CampusItemType { lost, found }
+class _ItemImage extends StatelessWidget {
+  const _ItemImage({required this.item});
 
-class CampusItem {
-  const CampusItem({
-    required this.id,
-    required this.type,
-    required this.title,
-    required this.category,
-    required this.location,
-    required this.time,
-    required this.description,
-    required this.icon,
-    required this.reporter,
-  });
+  final CampusItem item;
 
-  final int id;
-  final CampusItemType type;
-  final String title;
-  final String category;
-  final String location;
-  final String time;
-  final String description;
-  final IconData icon;
-  final String reporter;
+  @override
+  Widget build(BuildContext context) {
+    final url = item.imageUrl;
+    if (CampusProfileService.isUsableImageUrl(url)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Image.network(
+          url!,
+          height: 220,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _placeholder(context, 220, 96),
+        ),
+      );
+    }
+    return _placeholder(context, 220, 96);
+  }
 
-  String get statusLabel => type == CampusItemType.lost ? 'LOST' : 'FOUND';
+  Widget _placeholder(BuildContext context, double height, double iconSize) {
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.primaryContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Icon(item.icon, size: iconSize, color: AppColors.primary),
+    );
+  }
 }
-
-const _items = [
-  CampusItem(
-    id: 1,
-    type: CampusItemType.lost,
-    title: 'Blue water bottle',
-    category: 'Personal items',
-    location: 'Green Library, 2nd floor',
-    time: 'Today • 10:30 AM',
-    description: 'A blue insulated bottle with a small white mountain sticker. Last seen near the study tables on the second floor.',
-    icon: Icons.water_drop_outlined,
-    reporter: 'Alex Morgan',
-  ),
-  CampusItem(
-    id: 2,
-    type: CampusItemType.found,
-    title: 'Student ID card',
-    category: 'Cards & IDs',
-    location: 'Main Quad, near the fountain',
-    time: 'Today • 9:15 AM',
-    description: 'Found a student ID near the fountain. The card is safe with campus lost property; message me with identifying details to arrange pickup.',
-    icon: Icons.badge_outlined,
-    reporter: 'Jordan Davis',
-  ),
-  CampusItem(
-    id: 3,
-    type: CampusItemType.lost,
-    title: 'Black wireless earbuds',
-    category: 'Electronics',
-    location: 'Engineering building, Room 204',
-    time: 'Yesterday • 4:45 PM',
-    description: 'Black earbuds in a charging case, possibly left in the afternoon lecture room.',
-    icon: Icons.headphones_outlined,
-    reporter: 'Maya Patel',
-  ),
-];
 
 class _CampusItemCard extends StatelessWidget {
   const _CampusItemCard({required this.item, required this.onTap});
@@ -175,8 +226,7 @@ class _CampusItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLost = item.type == CampusItemType.lost;
-    final statusColor = isLost ? AppColors.danger : AppColors.cyan;
+    final statusColor = item.isLost ? AppColors.danger : AppColors.cyan;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -262,6 +312,7 @@ class _CampusItemCard extends StatelessWidget {
                   ],
                 ),
               ),
+              BookmarkButton(type: BookmarkType.lostFound, itemId: item.id),
               const Icon(Icons.chevron_right, color: AppColors.textSecondary),
             ],
           ),
@@ -271,27 +322,120 @@ class _CampusItemCard extends StatelessWidget {
   }
 }
 
-class LostFoundDetailPage extends StatelessWidget {
-  const LostFoundDetailPage({super.key, required this.item});
+class LostFoundDetailPage extends StatefulWidget {
+  const LostFoundDetailPage({super.key, required this.item, this.service});
 
   final CampusItem item;
+  final LostFoundService? service;
+
+  @override
+  State<LostFoundDetailPage> createState() => _LostFoundDetailPageState();
+}
+
+class _LostFoundDetailPageState extends State<LostFoundDetailPage> {
+  late final LostFoundService _service = widget.service ?? LostFoundService();
+
+  Future<void> _contactOwner() async {
+    try {
+      await ContactLauncher.open(widget.item.contactInfo);
+    } on Object catch (error) {
+      _showMessage('$error');
+    }
+  }
+
+  Future<void> _openMap() async {
+    try {
+      await ContactLauncher.openMap(widget.item.location);
+    } on Object catch (error) {
+      _showMessage('$error');
+    }
+  }
+
+  Future<void> _toggleResolved() async {
+    try {
+      await _service.setResolved(widget.item.id, !widget.item.isResolved);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      _showMessage(
+        widget.item.isResolved ? 'Report reopened.' : 'Report marked resolved.',
+      );
+    } on Object catch (error) {
+      _showMessage('Could not update report. $error');
+    }
+  }
+
+  Future<void> _edit() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ReportItemSheet(service: _service, item: widget.item),
+    );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete report?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await _service.deleteItem(widget.item.id);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      _showMessage('Report deleted.');
+    } on Object catch (error) {
+      _showMessage('Could not delete report. $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isLost = item.type == CampusItemType.lost;
+    final item = widget.item;
+    final isOwner = item.isOwnedBy(_service.currentUserId);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Item details')),
+      appBar: AppBar(
+        title: const Text('Item details'),
+        actions: [
+          if (isOwner)
+            IconButton(
+              tooltip: 'Edit report',
+              onPressed: _edit,
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          if (isOwner)
+            IconButton(
+              tooltip: 'Delete report',
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            height: 220,
-            decoration: BoxDecoration(
-              color: AppColors.primaryContainer,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Icon(item.icon, size: 96, color: AppColors.primary),
-          ),
+          _ItemImage(item: item),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -301,15 +445,14 @@ class LostFoundDetailPage extends StatelessWidget {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: isLost
-                      ? AppColors.danger.withValues(alpha: 0.12)
-                      : AppColors.cyan.withValues(alpha: 0.12),
+                  color: (item.isLost ? AppColors.danger : AppColors.cyan)
+                      .withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   item.statusLabel,
                   style: TextStyle(
-                    color: isLost ? AppColors.danger : AppColors.cyan,
+                    color: item.isLost ? AppColors.danger : AppColors.cyan,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -331,15 +474,30 @@ class LostFoundDetailPage extends StatelessWidget {
           const SizedBox(height: 16),
           Text('Description', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 6),
-          Text(item.description),
+          Text(
+            item.description.isEmpty
+                ? 'No description provided.'
+                : item.description,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Contact: ${item.contactInfo.isEmpty ? 'Not provided' : item.contactInfo}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 18),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(
+            leading: CircleAvatar(
               backgroundColor: AppColors.primaryContainer,
-              child: Icon(Icons.person, color: AppColors.primary),
+              backgroundImage:
+                  CampusProfileService.isUsableImageUrl(item.ownerPhotoUrl)
+                  ? NetworkImage(item.ownerPhotoUrl!)
+                  : null,
+              child: CampusProfileService.isUsableImageUrl(item.ownerPhotoUrl)
+                  ? null
+                  : const Icon(Icons.person, color: AppColors.primary),
             ),
-            title: Text(item.reporter),
+            title: Text(item.ownerName),
             subtitle: const Text('Student • Community member'),
             trailing: const Icon(
               Icons.verified_outlined,
@@ -349,25 +507,30 @@ class LostFoundDetailPage extends StatelessWidget {
           const SizedBox(height: 12),
           ElevatedButton.icon(
             key: const Key('contact_item_reporter'),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ChatPage(
-                    name: item.reporter,
-                    subtitle: 'Lost & Found • ${item.location}',
-                  ),
-                ),
-              );
-            },
+            onPressed: _contactOwner,
             icon: const Icon(Icons.chat_bubble_outline),
-            label: Text(isLost ? 'I found this item' : 'Contact finder'),
+            label: Text(item.isLost ? 'I found this item' : 'Contact finder'),
           ),
-          if (isLost) ...[
+          if (item.isLost) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: () {},
+              onPressed: _openMap,
               icon: const Icon(Icons.place_outlined),
               label: const Text('View location'),
+            ),
+          ],
+          if (isOwner) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _toggleResolved,
+              icon: Icon(
+                item.isResolved
+                    ? Icons.restore_outlined
+                    : Icons.check_circle_outline,
+              ),
+              label: Text(
+                item.isResolved ? 'Reopen report' : 'Mark as resolved',
+              ),
             ),
           ],
         ],
@@ -395,26 +558,111 @@ class _DetailInfoRow extends StatelessWidget {
 }
 
 class _ReportItemSheet extends StatefulWidget {
-  const _ReportItemSheet();
+  const _ReportItemSheet({required this.service, this.item});
+
+  final LostFoundService service;
+  final CampusItem? item;
 
   @override
   State<_ReportItemSheet> createState() => _ReportItemSheetState();
 }
 
 class _ReportItemSheetState extends State<_ReportItemSheet> {
+  static const List<String> _categories = [
+    'Personal items',
+    'Cards & IDs',
+    'Electronics',
+    'Books & notes',
+    'Clothing',
+    'Other',
+  ];
+
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _locationController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  String _type = 'Lost';
-  String _category = 'Personal items';
+  late final TextEditingController _titleController = TextEditingController(
+    text: widget.item?.title ?? '',
+  );
+  late final TextEditingController _locationController = TextEditingController(
+    text: widget.item?.location ?? '',
+  );
+  late final TextEditingController _dateController = TextEditingController(
+    text: widget.item?.itemDateLabel ?? '',
+  );
+  late final TextEditingController _descriptionController =
+      TextEditingController(text: widget.item?.description ?? '');
+  late final TextEditingController _contactController = TextEditingController(
+    text: widget.item?.contactInfo ?? '',
+  );
+
+  late CampusItemType _type;
+  late String _category;
+  XFile? _image;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _type = widget.item?.type ?? CampusItemType.lost;
+    final current = widget.item?.category;
+    _category = current != null && _categories.contains(current)
+        ? current
+        : _categories.first;
+  }
 
   @override
   void dispose() {
     _titleController.dispose();
     _locationController.dispose();
+    _dateController.dispose();
     _descriptionController.dispose();
+    _contactController.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate() || _isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      if (widget.item == null) {
+        await widget.service.publishItem(
+          title: _titleController.text,
+          description: _descriptionController.text,
+          type: _type,
+          category: _category,
+          location: _locationController.text,
+          contactInfo: _contactController.text,
+          itemDateLabel: _dateController.text,
+          image: _image,
+        );
+      } else {
+        await widget.service.updateItem(
+          itemId: widget.item!.id,
+          title: _titleController.text,
+          description: _descriptionController.text,
+          type: _type,
+          category: _category,
+          location: _locationController.text,
+          contactInfo: _contactController.text,
+          itemDateLabel: _dateController.text,
+          image: _image,
+        );
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.item == null ? 'Report published.' : 'Report updated.',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save report. $error')));
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -435,10 +683,10 @@ class _ReportItemSheetState extends State<_ReportItemSheet> {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Report an item',
-                      style: TextStyle(
+                      widget.item == null ? 'Report an item' : 'Edit report',
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
@@ -452,11 +700,14 @@ class _ReportItemSheetState extends State<_ReportItemSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              SegmentedButton<String>(
+              SegmentedButton<CampusItemType>(
                 segments: const [
-                  ButtonSegment(value: 'Lost', label: Text('I lost something')),
                   ButtonSegment(
-                    value: 'Found',
+                    value: CampusItemType.lost,
+                    label: Text('I lost something'),
+                  ),
+                  ButtonSegment(
+                    value: CampusItemType.found,
                     label: Text('I found something'),
                   ),
                 ],
@@ -478,28 +729,19 @@ class _ReportItemSheetState extends State<_ReportItemSheet> {
                 initialValue: _category,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Category'),
-                items:
-                    const [
-                          'Personal items',
-                          'Cards & IDs',
-                          'Electronics',
-                          'Books & notes',
-                          'Clothing',
-                          'Other',
-                        ]
-                        .map(
-                          (value) => DropdownMenuItem(
-                            value: value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
+                items: _categories
+                    .map(
+                      (value) =>
+                          DropdownMenuItem(value: value, child: Text(value)),
+                    )
+                    .toList(),
                 onChanged: (value) {
                   setState(() => _category = value ?? _category);
                 },
               ),
               const SizedBox(height: 12),
               TextFormField(
+                key: const Key('lost_found_location_field'),
                 controller: _locationController,
                 decoration: const InputDecoration(
                   labelText: 'Campus location',
@@ -509,21 +751,55 @@ class _ReportItemSheetState extends State<_ReportItemSheet> {
                 validator: _requiredValidator,
               ),
               const SizedBox(height: 12),
+              DatePickerFormField(
+                fieldKey: const Key('lost_found_date_field'),
+                controller: _dateController,
+                labelText: 'Date (optional)',
+                hintText: 'Select date and time',
+                initialDate: widget.item?.itemDate?.toDate(),
+                includeTime: true,
+                clearable: true,
+                clearButtonKey: const Key('lost_found_date_clear'),
+              ),
+              const SizedBox(height: 12),
               TextFormField(
+                key: const Key('lost_found_description_field'),
                 controller: _descriptionController,
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Description',
                   hintText: 'Add details that help identify the item',
                 ),
+                validator: _requiredValidator,
               ),
               const SizedBox(height: 12),
-              const PhotoAttachmentPicker(),
+              TextFormField(
+                key: const Key('lost_found_contact_field'),
+                controller: _contactController,
+                decoration: const InputDecoration(
+                  labelText: 'Contact information',
+                  hintText: 'Email, phone number, or link',
+                ),
+                validator: _requiredValidator,
+              ),
               const SizedBox(height: 12),
-              ElevatedButton(
-                key: const Key('submit_lost_found_report'),
-                onPressed: _submit,
-                child: Text('Publish ${_type.toLowerCase()} report'),
+              PhotoAttachmentPicker(onChanged: (file) => _image = file),
+              if (_isSaving) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.maxFinite,
+                child: ElevatedButton(
+                  key: const Key('submit_lost_found_report'),
+                  onPressed: _isSaving ? null : _submit,
+                  child: Text(
+                    widget.item == null
+                        ? 'Publish ${_type.name.toLowerCase()} report'
+                        : 'Save changes',
+                  ),
+                ),
               ),
             ],
           ),
@@ -537,10 +813,5 @@ class _ReportItemSheetState extends State<_ReportItemSheet> {
       return 'This field is required';
     }
     return null;
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop();
   }
 }

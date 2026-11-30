@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../shared/widgets/notification_bell_button.dart';
 import '../../../auth/presentation/pages/login_page.dart';
 import 'edit_profile_page.dart';
 
@@ -29,10 +30,12 @@ class _ProfilePageState extends State<ProfilePage> {
       appBar: AppBar(
         title: const Text('Profile'),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {},
-            icon: const Icon(Icons.notifications_outlined),
+          NotificationBellButton(
+            uid: uid,
+            buttonKey: const Key('profile_notifications_button'),
+            onPressed: () {
+              Navigator.of(context).pushNamed('/notifications');
+            },
           ),
         ],
       ),

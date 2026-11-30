@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart'; // Firebase core package
-
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/pages/login_page.dart';
 import 'features/resources/presentation/pages/resources_page.dart';
@@ -16,6 +15,8 @@ import 'features/bookmarks/presentation/pages/bookmarks_page.dart';
 import 'features/messaging/presentation/pages/conversations_page.dart';
 import 'features/study_groups/presentation/pages/study_groups_page.dart';
 import 'features/lost_and_found/presentation/pages/lost_and_found_page.dart';
+import 'features/events/presentation/pages/events_page.dart';
+import 'features/notifications/presentation/pages/notifications_page.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -59,6 +60,8 @@ class SmartCampusApp extends StatelessWidget {
         '/ai-assistant': (_) => const AiStudyAssistantPage(),
         '/messages': (_) => const ConversationsPage(),
         '/lost-and-found': (_) => const LostAndFoundPage(),
+        '/events': (_) => const EventsPage(),
+        '/notifications': (_) => const NotificationsPage(),
       },
     );
   }

@@ -10,6 +10,9 @@ import 'package:uni_tn/features/messaging/presentation/pages/conversations_page.
 import 'package:uni_tn/shared/navigation/app_shell.dart';
 import 'package:uni_tn/features/bookmarks/presentation/pages/bookmarks_page.dart';
 import 'package:uni_tn/features/lost_and_found/presentation/pages/lost_and_found_page.dart';
+import 'package:uni_tn/features/events/presentation/pages/events_page.dart';
+import 'package:uni_tn/features/planner/data/planner_event.dart';
+import 'package:uni_tn/features/planner/data/planner_service.dart';
 import 'package:uni_tn/features/planner/presentation/pages/academic_planner_page.dart';
 
 void main() {
@@ -72,36 +75,21 @@ void main() {
     expect(find.text('Welcome back'), findsOneWidget);
   });
 
-  testWidgets('Community feed opens and post composer works', (tester) async {
+  testWidgets('Community feed has no mock posts', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const SmartCampusApp());
-
     await tester.pumpWidget(
       MaterialApp(theme: ThemeData(), home: const CommunityFeedPage()),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('Community'), findsOneWidget);
-    expect(find.text('Elena Rostova'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('community_create_post')));
-    await tester.pumpAndSettle();
-    expect(find.text('Create post'), findsOneWidget);
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(tester.getRect(find.text('Create post')).height, greaterThan(0));
-    expect(tester.getRect(find.text('Create post')).top, lessThan(800));
-    expect(find.byKey(const Key('post_text_field')), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('post_text_field')),
-      'A community post from the composer',
+    expect(
+      find.text('Sign in to view and post in the community.'),
+      findsOneWidget,
     );
-    tester.testTextInput.hide();
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('publish_community_post')));
-    await tester.tap(find.byKey(const Key('publish_community_post')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('published_post_content')), findsOneWidget);
-    expect(find.text('A community post from the composer'), findsOneWidget);
+    expect(find.text('Elena Rostova'), findsNothing);
+    expect(find.text('Marcus Chen'), findsNothing);
   });
 
   testWidgets('Login opens home dashboard', (tester) async {
@@ -141,39 +129,34 @@ void main() {
     expect(find.text("Today's Timeline"), findsOneWidget);
   });
 
-  testWidgets('Study groups open, join, and create', (tester) async {
+  testWidgets('Study groups have no mock data', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: StudyGroupsPage()));
-
-    expect(find.text('Groups for you'), findsOneWidget);
-    await tester.tap(find.text('Join').first);
-    await tester.pump();
-    expect(find.text('Joined'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('create_study_group')));
     await tester.pumpAndSettle();
-    expect(find.text('Create study group'), findsOneWidget);
-    expect(find.byKey(const Key('group_name_field')), findsOneWidget);
+
+    expect(find.text('Study Groups'), findsOneWidget);
+    expect(
+      find.text('Sign in to discover and join study groups.'),
+      findsOneWidget,
+    );
+    expect(find.text('Distributed Systems Study Circle'), findsNothing);
+    expect(find.text('CS161 Midterm Prep'), findsNothing);
   });
 
-  testWidgets('Marketplace opens, saves, opens detail, and publishes', (
+  testWidgets('Marketplace shows Firestore state instead of mock products', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: MarketplacePage()));
-
-    expect(find.text('Student essentials'), findsOneWidget);
-    expect(find.text('Calculus textbook'), findsOneWidget);
-
-    await tester.tap(find.text('Calculus textbook'));
     await tester.pumpAndSettle();
-    expect(find.text('Item details'), findsOneWidget);
-    expect(find.text('Contact seller'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
+    expect(find.text('Marketplace'), findsOneWidget);
+    expect(find.text('Unable to load marketplace products.'), findsOneWidget);
+    expect(find.text('Calculus textbook'), findsNothing);
+    expect(find.text('Elena Rostova'), findsNothing);
+
     await tester.tap(find.byKey(const Key('publish_marketplace_item')));
     await tester.pumpAndSettle();
     expect(find.text('Publish item'), findsWidgets);
@@ -190,8 +173,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: AiStudyAssistantPage()));
 
-    expect(find.text('SmartCampus Copilot'), findsOneWidget);
-    expect(find.text('Accelerated Study Modes'), findsOneWidget);
+    expect(find.text('AI Assistant'), findsOneWidget);
+    expect(find.text('Welcome to SmartCampus AI Assist'), findsOneWidget);
     expect(find.byKey(const Key('ai_prompt_field')), findsOneWidget);
   });
 
@@ -215,22 +198,7 @@ void main() {
     expect(find.text('Good morning, Alex'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav_community')));
     await tester.pumpAndSettle();
-    expect(find.text('Share something with peers...'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('community_create_post')));
-    await tester.pumpAndSettle();
-    expect(find.text('Create post'), findsOneWidget);
-    expect(find.byType(Dialog), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('post_text_field')),
-      'Post published from the Community plus',
-    );
-    tester.testTextInput.hide();
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('publish_community_post')));
-    await tester.tap(find.byKey(const Key('publish_community_post')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('published_post_content')), findsOneWidget);
-    expect(find.text('Post published from the Community plus'), findsOneWidget);
+    expect(find.text('Community'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav_planner')));
     await tester.pumpAndSettle();
     expect(find.text('Academic Planner'), findsOneWidget);
@@ -240,11 +208,18 @@ void main() {
   });
 
   testWidgets(
-    'Planner adds an item and supports date, view, filter, and tasks',
+    'Planner saves items through its service and supports views and filters',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(412, 915));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(const MaterialApp(home: AcademicPlannerPage()));
+      final service = _FakePlannerService();
+      await tester.pumpWidget(
+        MaterialApp(home: AcademicPlannerPage(service: service)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Firestore midterm revision'), findsWidgets);
+      expect(find.byKey(const Key('planner_view_Agenda')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('planner_add_event')));
       await tester.pumpAndSettle();
@@ -259,72 +234,90 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('planner_event_save')));
       await tester.tap(find.byKey(const Key('planner_event_save')));
       await tester.pumpAndSettle();
+      expect(service.createdTitles, contains('Review lecture notes'));
 
-      expect(find.text('Add planner item'), findsNothing);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+      final completion = find.byKey(const Key('planner_complete_seed-1'));
+      await tester.ensureVisible(completion);
       await tester.pumpAndSettle();
-      expect(find.text('Review lecture notes'), findsNWidgets(2));
-      final completion = find.byKey(const Key('planner_complete_6'));
-      expect(completion, findsOneWidget);
       await tester.tap(completion);
       await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(completion).value, isTrue);
+      expect(service.completedIds, contains('seed-1'));
 
       await tester.drag(find.byType(Scrollable).first, const Offset(0, 1000));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Agenda'));
+      final agendaView = find.byKey(const Key('planner_view_Agenda'));
+      await tester.ensureVisible(agendaView);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Exams'));
+      await tester.tap(agendaView);
       await tester.pumpAndSettle();
-      expect(find.text('Operating Systems Midterm'), findsOneWidget);
+      final examsFilter = find.text('Exams');
+      await tester.ensureVisible(examsFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(examsFilter);
+      await tester.pumpAndSettle();
+      expect(find.text('Firestore midterm revision'), findsWidgets);
 
-      await tester.tap(find.text('All'));
+      final allFilter = find.text('All');
+      await tester.ensureVisible(allFilter);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Month'));
+      await tester.tap(allFilter);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('planner_month_date_17_10')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('planner_month_date_17_10')));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 1500));
       await tester.pumpAndSettle();
-      expect(find.text('Thu, Oct 17'), findsOneWidget);
+      final monthView = find.byKey(const Key('planner_view_Month'));
+      await tester.ensureVisible(monthView);
+      await tester.pumpAndSettle();
+      await tester.tap(monthView);
+      await tester.pumpAndSettle();
+      final today = DateTime.now();
+      expect(
+        find.byKey(Key('planner_month_date_1_${today.month}')),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('Week'));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 1500));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('planner_next_week')));
+      final weekView = find.byKey(const Key('planner_view_Week'));
+      await tester.ensureVisible(weekView);
       await tester.pumpAndSettle();
-      expect(find.text('Thu, Oct 24'), findsOneWidget);
+      await tester.tap(weekView);
+      await tester.pumpAndSettle();
+      final nextWeek = find.byKey(const Key('planner_next_week'));
+      await tester.ensureVisible(nextWeek);
+      await tester.pumpAndSettle();
+      await tester.tap(nextWeek);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('Bookmarks switch posts and marketplace', (tester) async {
+  testWidgets('Bookmarks has no mock items', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: BookmarksPage()));
-
-    expect(find.text('Elena Rostova'), findsOneWidget);
-    await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
-    expect(find.text('Calculus textbook'), findsOneWidget);
+
+    expect(find.text('Sign in to view your saved items.'), findsOneWidget);
+    expect(find.text('Elena Rostova'), findsNothing);
+    expect(find.text('Calculus textbook'), findsNothing);
   });
 
-  testWidgets('Lost and Found filters, details, and report form work', (
+  testWidgets('Lost and Found shows Firestore state instead of mock items', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: LostAndFoundPage()));
-
-    expect(find.text('Blue water bottle'), findsOneWidget);
-    await tester.tap(find.text('Found'));
     await tester.pumpAndSettle();
-    expect(find.text('Student ID card'), findsOneWidget);
+
+    expect(find.text('Lost & Found'), findsOneWidget);
+    expect(
+      find.text('Unable to load Lost & Found announcements.'),
+      findsOneWidget,
+    );
     expect(find.text('Blue water bottle'), findsNothing);
+    expect(find.text('Student ID card'), findsNothing);
 
-    await tester.tap(find.text('Student ID card'));
-    await tester.pumpAndSettle();
-    expect(find.text('Contact finder'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('report_lost_found_item')));
     await tester.pumpAndSettle();
     expect(find.text('Report an item'), findsOneWidget);
@@ -334,4 +327,90 @@ void main() {
     expect(find.text('Choose from gallery'), findsOneWidget);
     expect(find.text('Take a photo'), findsOneWidget);
   });
+
+  testWidgets('Events and announcements show Firestore state', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 915));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: EventsPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Events & Announcements'), findsOneWidget);
+    expect(find.text('Unable to load events.'), findsOneWidget);
+    expect(find.text('No upcoming events yet.'), findsNothing);
+
+    await tester.tap(find.text('Announcements'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unable to load announcements.'), findsOneWidget);
+    expect(find.text('No announcements yet.'), findsNothing);
+  });
+}
+
+class _FakePlannerService extends PlannerService {
+  _FakePlannerService()
+    : _events = [
+        PlannerEvent(
+          id: 'seed-1',
+          title: 'Firestore midterm revision',
+          type: 'Exam',
+          location: 'Library',
+          start: DateTime(
+            DateTime.now().year,
+            DateTime.now().month,
+            DateTime.now().day,
+            10,
+          ),
+        ),
+      ];
+
+  List<PlannerEvent> _events;
+  final List<String> createdTitles = <String>[];
+  final List<String> completedIds = <String>[];
+
+  @override
+  String? get currentUserId => 'test-uid';
+
+  @override
+  Stream<List<PlannerEvent>> watchEvents(String uid) => Stream.value(_events);
+
+  @override
+  Future<void> createEvent(
+    String uid, {
+    required String title,
+    required String type,
+    required String location,
+    required DateTime start,
+    DateTime? end,
+  }) async {
+    createdTitles.add(title);
+    _events = [
+      ..._events,
+      PlannerEvent(
+        id: 'created-${createdTitles.length}',
+        title: title,
+        type: type,
+        location: location,
+        start: start,
+        end: end,
+      ),
+    ];
+  }
+
+  @override
+  Future<void> setCompleted(String uid, String eventId, bool completed) async {
+    if (completed) completedIds.add(eventId);
+    _events = [
+      for (final event in _events)
+        event.id == eventId
+            ? PlannerEvent(
+                id: event.id,
+                title: event.title,
+                type: event.type,
+                location: event.location,
+                start: event.start,
+                end: event.end,
+                isCompleted: completed,
+              )
+            : event,
+    ];
+  }
 }
