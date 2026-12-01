@@ -1,5 +1,8 @@
+
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart'; // [Data/Firebase] Firebase core package
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/pages/login_page.dart';
 import 'features/resources/presentation/pages/resources_page.dart';
@@ -19,14 +22,10 @@ import 'features/events/presentation/pages/events_page.dart';
 import 'features/notifications/presentation/pages/notifications_page.dart';
 import 'firebase_options.dart';
 
-/// [Dart Concept: Asynchronous Function + try/catch]
-/// The main entry point of the Flutter application. It initializes Firebase asynchronously.
 void main() async {
-  // Ensure Flutter binding is initialized for async platform calls
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    // Initialize Firebase connection with platform-specific options
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
@@ -37,8 +36,6 @@ void main() async {
   runApp(const SmartCampusApp());
 }
 
-/// [Flutter Concept: StatelessWidget]
-/// Root application widget configuring global MaterialApp, ThemeData, and named Routes.
 class SmartCampusApp extends StatelessWidget {
   const SmartCampusApp({super.key});
 
@@ -47,9 +44,29 @@ class SmartCampusApp extends StatelessWidget {
     return MaterialApp(
       title: 'SmartCampus',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light, // [Flutter Concept: ThemeData] Applied globally
-      home: const LoginPage(),
-      // [Flutter Concept: Routes] Named route definitions for navigation
+      theme: AppTheme.light,
+
+      // Automatically check Firebase authentication state
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+
+          if (snapshot.hasData && snapshot.data != null) {
+            return const AppShell();
+          }
+
+          return const LoginPage();
+        },
+      ),
+
+      // Named routes
       routes: {
         '/app': (_) => const AppShell(),
         '/profile': (_) => const ProfilePage(),
