@@ -5,13 +5,17 @@ abstract class PasswordResetService {
   Future<String?> resetPassword({required String email});
 }
 
+/// [Data Management - Authentication & CRUD]
+/// AuthService handles user registration, login, password reset, and user session via Firebase Auth,
+/// and stores user profiles in Firestore (CRUD: Create).
 class AuthService implements PasswordResetService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   User? get currentUser => _auth.currentUser;
 
-  // Sign up and store user profile in Firestore
+  /// [Dart Concept: Async Function + try/catch & CRUD Create]
+  /// Sign up a new user with Firebase Authentication and create their document in Firestore.
   Future<String?> signUp({
     required String email,
     required String password,
@@ -19,13 +23,14 @@ class AuthService implements PasswordResetService {
     required String university,
   }) async {
     try {
+      // Async authentication call
       UserCredential credential = await _auth.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
       if (credential.user != null) {
-        // CRUD: Create user document in Firestore
+        // CRUD: Create user document in Firestore database
         await _firestore.collection('users').doc(credential.user!.uid).set({
           'uid': credential.user!.uid,
           'fullName': fullName,
@@ -34,7 +39,7 @@ class AuthService implements PasswordResetService {
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
-      return null; // Success
+      return null; // Success (no error message)
     } on FirebaseAuthException catch (e) {
       return e.message ?? 'Sign up failed';
     } catch (e) {
@@ -42,7 +47,8 @@ class AuthService implements PasswordResetService {
     }
   }
 
-  // Log in existing user
+  /// [Dart Concept: Async Function + try/catch]
+  /// Log in an existing user with email and password.
   Future<String?> login({
     required String email,
     required String password,
@@ -57,7 +63,7 @@ class AuthService implements PasswordResetService {
     }
   }
 
-  // Send a Firebase password reset email.
+  /// Send a Firebase password reset email.
   @override
   Future<String?> resetPassword({required String email}) async {
     try {
@@ -70,7 +76,7 @@ class AuthService implements PasswordResetService {
     }
   }
 
-  // Logout
+  /// Logout current user session.
   Future<void> logout() async {
     await _auth.signOut();
   }

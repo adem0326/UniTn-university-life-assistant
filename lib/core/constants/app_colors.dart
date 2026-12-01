@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+/// [Design Concept - ThemeData & Colors]
+/// This abstract class centralizes all the color constants used throughout the app
+/// to ensure a consistent Material 3 design system.
 abstract final class AppColors {
   static const Color primary = Color(0xFF2563EB);
   static const Color primaryDark = Color(0xFF1E40AF);
